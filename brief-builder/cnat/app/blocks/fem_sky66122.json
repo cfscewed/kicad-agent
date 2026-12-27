@@ -1,0 +1,347 @@
+{
+ "title": "SKY66122-11 front end, 902 to 928 MHz, up to 30 dBm",
+ "summary": "FEM with supply filter, antenna filter and SMA connector. Controls RFA_DIO7 (CSD), RFA_DIO10 (CPS) and RFA_DIO11 (CTX) come from the LR2021. FEM_A_VDET goes to an ADC pin. Supply VFEM_A, 5.5 V at most.",
+ "nets": [
+  "VFEM_A",
+  "RFA_PA_IN",
+  "RFA_TR",
+  "RFA_DIO7",
+  "RFA_DIO10",
+  "RFA_DIO11",
+  "FEM_A_VDET"
+ ],
+ "optional": [
+  "FEM_A_VDET"
+ ],
+ "exact_sizes": true,
+ "rails": {
+  "VFEM_A": 5.5
+ },
+ "notes": [
+  "ready block \"SKY66122-11 front end, 902 to 928 MHz, up to 30 dBm\": checked on paper, not built and measured yet.",
+  "firmware must limit the LR2021 sub-GHz power to +12 dBm; the FEM is destroyed above that.",
+  "check the SKY66122-11 footprint against the Skyworks land pattern."
+ ],
+ "rows": [
+  {
+   "ref": "U1001",
+   "value": "SKY66122-11",
+   "symbol": "Powell_Auto:SKY66122-11",
+   "footprint": "Package_DFN_QFN:QFN-36-1EP_6x6mm_P0.5mm_EP3.7x3.7mm",
+   "pins": {
+    "1": "RFA_DIO10",
+    "2": "RFA_DIO11",
+    "3": "GND",
+    "4": "RFA_PA_IN",
+    "5": "GND",
+    "6": "GND",
+    "8": "GND",
+    "9": "RFA_TR",
+    "10": "GND",
+    "11": "RFA_DIO7",
+    "12": "GND",
+    "13": "GND",
+    "14": "FEMA_RX",
+    "15": "GND",
+    "16": "FEMA_RX",
+    "17": "GND",
+    "18": "FEMA_VDET_RAW",
+    "19": "GND",
+    "20": "FEMA_ANT",
+    "21": "GND",
+    "22": "GND",
+    "23": "GND",
+    "24": "GND",
+    "25": "GND",
+    "26": "GND",
+    "27": "GND",
+    "28": "GND",
+    "29": "FEMA_VCC2",
+    "30": "GND",
+    "31": "FEMA_VCC0",
+    "32": "GND",
+    "33": "FEMA_VCC1",
+    "34": "GND",
+    "35": "FEMA_VCC",
+    "36": "GND",
+    "37": "GND"
+   }
+  },
+  {
+   "ref": "FB1001",
+   "value": "600R",
+   "symbol": "Device:FerriteBead",
+   "footprint": "Inductor_SMD:L_0603_1608Metric",
+   "pins": {
+    "1": "VFEM_A",
+    "2": "FEMA_VCC"
+   }
+  },
+  {
+   "ref": "C1001",
+   "value": "4.7uF 10V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "FEMA_VCC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C1002",
+   "value": "1nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C1003",
+   "value": "33pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C1004",
+   "value": "68pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L1001",
+   "value": "3.3nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC",
+    "2": "FEMA_VCC1"
+   }
+  },
+  {
+   "ref": "C1005",
+   "value": "1.5nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC1",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L1002",
+   "value": "6.8nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC",
+    "2": "FEMA_VCC2"
+   }
+  },
+  {
+   "ref": "C1006",
+   "value": "1pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC2",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C1007",
+   "value": "33pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C1008",
+   "value": "1nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC0",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C1009",
+   "value": "22pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VCC0",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R1001",
+   "value": "10k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_VDET_RAW",
+    "2": "FEM_A_VDET"
+   }
+  },
+  {
+   "ref": "R1002",
+   "value": "33k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "FEM_A_VDET",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C1010",
+   "value": "1nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEM_A_VDET",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C1011",
+   "value": "1nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_DIO7",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "TP1001",
+   "value": "RFA_DIO7",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "RFA_DIO7"
+   }
+  },
+  {
+   "ref": "C1012",
+   "value": "1nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_DIO10",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "TP1002",
+   "value": "RFA_DIO10",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "RFA_DIO10"
+   }
+  },
+  {
+   "ref": "C1013",
+   "value": "1nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_DIO11",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "TP1003",
+   "value": "RFA_DIO11",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "RFA_DIO11"
+   }
+  },
+  {
+   "ref": "TP1004",
+   "value": "FEMA_VDET_RAW",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "FEMA_VDET_RAW"
+   }
+  },
+  {
+   "ref": "C1014",
+   "value": "1.2pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_ANT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L1003",
+   "value": "6.2nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "FEMA_ANT",
+    "2": "ANT1"
+   }
+  },
+  {
+   "ref": "C1015",
+   "value": "1.2pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "ANT1",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R1003",
+   "value": "0R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "ANT1",
+    "2": "ANT2"
+   }
+  },
+  {
+   "ref": "C1016",
+   "value": "DNP",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "ANT2",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "J1001",
+   "value": "SMA LF",
+   "symbol": "Connector:Conn_Coaxial",
+   "footprint": "Connector_Coaxial:SMA_Amphenol_132289_EdgeMount",
+   "pins": {
+    "1": "ANT2",
+    "2": "GND"
+   }
+  }
+ ]
+}

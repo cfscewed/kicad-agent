@@ -1,0 +1,96 @@
+{
+ "title": "USB-C socket, USB 2.0 device",
+ "summary": "GCT USB4105 with 5.1k on both CC pins, USBLC6-2SC6 on the data lines, SMAJ5.0A and 4.7 uF on VBUS. USB_DP and USB_DM go straight to the MCU.",
+ "nets": [
+  "VBUS",
+  "USB_DP",
+  "USB_DM"
+ ],
+ "optional": [],
+ "exact_sizes": false,
+ "rails": {
+  "VBUS": 5.5
+ },
+ "notes": [
+  "ready block \"USB-C socket, USB 2.0 device\": checked on paper, not built and measured yet."
+ ],
+ "rows": [
+  {
+   "ref": "J701",
+   "value": "USB-C",
+   "symbol": "Connector:USB_C_Receptacle_USB2.0_16P",
+   "footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal",
+   "pins": {
+    "A1": "GND",
+    "A12": "GND",
+    "A4": "VBUS",
+    "A5": "CC1",
+    "A6": "USB_DP",
+    "A7": "USB_DM",
+    "A9": "VBUS",
+    "B1": "GND",
+    "B12": "GND",
+    "B4": "VBUS",
+    "B5": "CC2",
+    "B6": "USB_DP",
+    "B7": "USB_DM",
+    "B9": "VBUS",
+    "S1": "GND"
+   }
+  },
+  {
+   "ref": "R701",
+   "value": "5.1k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "CC1",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R702",
+   "value": "5.1k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "CC2",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "U701",
+   "value": "USBLC6-2SC6",
+   "symbol": "Power_Protection:USBLC6-2SC6",
+   "footprint": "Package_TO_SOT_SMD:SOT-23-6",
+   "pins": {
+    "1": "USB_DP",
+    "2": "GND",
+    "3": "USB_DM",
+    "4": "USB_DM",
+    "5": "VBUS",
+    "6": "USB_DP"
+   }
+  },
+  {
+   "ref": "D701",
+   "value": "SMAJ5.0A",
+   "symbol": "Diode:SMAJ5.0A",
+   "footprint": "Diode_SMD:D_SMA",
+   "pins": {
+    "1": "VBUS",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C701",
+   "value": "4.7uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "VBUS",
+    "2": "GND"
+   }
+  }
+ ]
+}

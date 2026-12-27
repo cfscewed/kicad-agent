@@ -1,0 +1,342 @@
+{
+ "title": "LR2021 matching for 902 to 928 MHz (into a SKY66122 FEM) and 2.4 GHz",
+ "summary": "Matching networks with the values of Semtech AN1200.116, both PA bias chokes, and the 2.4 GHz SMA connector. The sub-GHz side ends on RFA_PA_IN and RFA_TR of the fem_sky66122 block, so it is not for a board without that FEM.",
+ "nets": [
+  "RFA_VR_PA",
+  "RFA_RFO_LF",
+  "RFA_RFI_LF",
+  "RFA_RFO_HF",
+  "RFA_RFI_HF",
+  "RFA_TR",
+  "RFA_PA_IN"
+ ],
+ "optional": [],
+ "exact_sizes": true,
+ "rails": {},
+ "notes": [
+  "ready block \"LR2021 matching for 902 to 928 MHz (into a SKY66122 FEM) and 2.4 GHz\": checked on paper, not built and measured yet.",
+  "tune the matching on the real board with a VNA; 50 ohm traces on layer 1 above solid ground."
+ ],
+ "rows": [
+  {
+   "ref": "L901",
+   "value": "47nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "RFA_RFO_LF",
+    "2": "RFA_VR_PA"
+   }
+  },
+  {
+   "ref": "C901",
+   "value": "47pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_VR_PA",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C902",
+   "value": "10nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_VR_PA",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L902",
+   "value": "18nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "RFA_RFO_HF",
+    "2": "RFA_VR_PA"
+   }
+  },
+  {
+   "ref": "C903",
+   "value": "47pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_VR_PA",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C904",
+   "value": "10nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_VR_PA",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L903",
+   "value": "4.7nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "RFA_RFO_LF",
+    "2": "LT1"
+   }
+  },
+  {
+   "ref": "C905",
+   "value": "22pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "LT1",
+    "2": "LT2"
+   }
+  },
+  {
+   "ref": "C906",
+   "value": "7.5pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "LT2",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R901",
+   "value": "430R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LT2",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R902",
+   "value": "12R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LT2",
+    "2": "RFA_PA_IN"
+   }
+  },
+  {
+   "ref": "R903",
+   "value": "430R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "RFA_PA_IN",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C907",
+   "value": "DNP",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_TR",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C908",
+   "value": "18pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_TR",
+    "2": "LR1"
+   }
+  },
+  {
+   "ref": "C909",
+   "value": "2.2pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "LR1",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L904",
+   "value": "24nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "LR1",
+    "2": "RFA_RFI_LF"
+   }
+  },
+  {
+   "ref": "L905",
+   "value": "1.5nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "RFA_RFO_HF",
+    "2": "HT1"
+   }
+  },
+  {
+   "ref": "C910",
+   "value": "6.8pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HT1",
+    "2": "HT2"
+   }
+  },
+  {
+   "ref": "C911",
+   "value": "1.5pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HT2",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L906",
+   "value": "1.6nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "HT2",
+    "2": "HN"
+   }
+  },
+  {
+   "ref": "C912",
+   "value": "1.1pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HT2",
+    "2": "HN"
+   }
+  },
+  {
+   "ref": "C913",
+   "value": "1.2pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HN",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L907",
+   "value": "1.2nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "HN",
+    "2": "HANT"
+   }
+  },
+  {
+   "ref": "C914",
+   "value": "2.4pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HANT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L908",
+   "value": "DNP",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "HANT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C915",
+   "value": "DNP",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HANT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C916",
+   "value": "0.5pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HANT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C917",
+   "value": "18pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HN",
+    "2": "HR1"
+   }
+  },
+  {
+   "ref": "C918",
+   "value": "DNP",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "HR1",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L909",
+   "value": "2.4nH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0402_1005Metric",
+   "pins": {
+    "1": "HR1",
+    "2": "RFA_RFI_HF"
+   }
+  },
+  {
+   "ref": "J901",
+   "value": "SMA 2G4",
+   "symbol": "Connector:Conn_Coaxial",
+   "footprint": "Connector_Coaxial:SMA_Amphenol_132289_EdgeMount",
+   "pins": {
+    "1": "HANT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "D901",
+   "value": "DNP",
+   "symbol": "Diode:ESD131-B1-W0201",
+   "footprint": "Diode_SMD:Infineon_SG-WLL-2-3_0.58x0.28_P0.36mm",
+   "pins": {
+    "1": "HANT",
+    "2": "GND"
+   }
+  }
+ ]
+}

@@ -1,0 +1,260 @@
+"""Builds a project's .kicad_pcb on the Pi (KiCad 9 container) over SSH, from LLM-Machine.
+
+The spec needs "board": {"width_mm": W, "height_mm": H, "layers": N}.
+Needs a passwordless SSH key from LLM-Machine to the Pi, for a user in the Pi's docker group.
+"""
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+PI = os.environ.get("KICAD_PI", "user@cnat.local")   # set in machines.env
+IMAGE = os.environ.get("KICAD_IMAGE", "linuxserver/kicad:arm64v8-9.0.6")
+BUILDER = Path(__file__).with_name("pcb_build.py")
+KEEP = (".kicad_pcb", ".kicad_pro", ".json", ".log")     # files taken back from the Pi
+# agent-rules v1: routing with Freerouting in its own Java container on the Pi
+FREEROUTING_JAR = os.environ.get("FREEROUTING_JAR", "$HOME/freerouting/freerouting.jar")
+JAVA_IMAGE = os.environ.get("FREEROUTING_IMAGE", "eclipse-temurin:25-jre")
+ROUTE_PASSES = int(os.environ.get("FREEROUTING_PASSES", "60"))
+ROUTE_SECONDS = int(os.environ.get("FREEROUTING_SECONDS", "900"))
+KEEP = KEEP + (".csv",)   # agent-rules v4.7: + PnP .csv
+KEEP = KEEP + (".xlsx",)   # agent-rules v4.8: + JLCPCB .xlsx
+LAYER_COUNTS = (1, 2, 4, 6, 8, 10, 12)
+
+
+def board_errors(board) -> list[str]:
+    errors = []
+    if not isinstance(board, dict):
+        return ['board must look like {"width_mm": 50, "height_mm": 30, "layers": 2}']
+    for key in ("width_mm", "height_mm"):
+        v = board.get(key)
+        if not isinstance(v, (int, float)) or not 5 <= v <= 500:
+            errors.append(f"board {key} must be a number from 5 to 500")
+    if board.get("layers") not in LAYER_COUNTS:
+        errors.append(f"board layers must be one of {', '.join(map(str, LAYER_COUNTS))}")
+    return errors
+
+
+REMOTE = """set -e
+d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+tar x -C "$d"
+mkdir -p "$d/out"
+free=$(awk '/MemAvailable/ {{print int($2/1024)}}' /proc/meminfo)
+if [ "$free" -lt 1200 ]; then echo "the Pi has only $free MB of free memory, 1200 MB are needed" >&2; exit 1; fi
+heap=$((free - 700)); [ $heap -lt 1400 ] || heap=1400
+NAS=""; [ -d /mnt/nas/clusterhub/kicad-libs ] && NAS="-v /mnt/nas/clusterhub/kicad-libs:/nas-libs:ro"
+KI() {{ docker run --rm --cpu-shares 256 --oom-score-adj 800 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$d:/work" \\
+  -v /opt/kicad-libs:/opt/kicad-libs:ro $NAS --entrypoint python3 {image} \\
+  /work/pcb_build.py /work/spec.json {w} {h} {layers} /work/out "$@" >&2; }}
+JAR="{jar}"
+if [ "{route}" = check ]; then KI check   # plan-fix v1.6: place and measure only
+elif [ "{route}" = 1 ] && [ -f "$JAR" ]; then
+  KI place
+  if [ -f "$d/out/route.dsn" ]; then
+    timeout $(({rsec} + 90)) docker run --rm --cpu-shares 256 --oom-score-adj 800 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$d/out:/out" -v "$JAR:/fr.jar:ro" \\
+      {java} java -Xmx${{heap}}m -jar /fr.jar -de /out/route.dsn -do /out/route.ses --gui.enabled=false \\
+      --usage_and_diagnostic_data.disable_analytics=true --router.autorouter.max_passes={passes} {rflags} \\
+      --router.job_timeout={rtime} \\
+      >"$d/out/freerouting.log" 2>&1 || echo "freerouting stopped (exit $?)" >>"$d/out/freerouting.log"
+  fi
+  KI finish
+else
+  if [ "{route}" = 1 ]; then echo "routing skipped: $JAR not found" > "$d/out/freerouting.log"; fi
+  KI all
+fi
+tar c -C "$d/out" .
+"""
+
+
+def pack(spec: dict) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        _jlc = BUILDER.with_name("jlcfab.py")   # agent-rules v4.8: JLCPCB BOM/CPL writer, imported by pcb_build.py
+        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py")   # plan-fix v1.6
+                      if BUILDER.with_name(f).exists())
+        for name, data in ((("spec.json", json.dumps(spec).encode()), ("pcb_build.py", BUILDER.read_bytes())) + _more
+                           + ((("jlcfab.py", _jlc.read_bytes()),) if _jlc.exists() else ())):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def unpack(data: bytes, folder: Path) -> list[str]:
+    """Takes back only plain files with expected endings, never paths outside the folder."""
+    got = []
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        for m in tar.getmembers():
+            name = os.path.basename(m.name)
+            if not m.isfile() or not name.endswith(KEEP) or name != m.name.lstrip("./"):
+                continue
+            (folder / name).write_bytes(tar.extractfile(m).read())
+            got.append(name)
+    return got
+
+
+def _router_flags(spec: dict) -> str:   # plan-fix v1.6
+    """Boards placed by module: the chips' pins already have their tracks and vias, so no fanout round, and no via in a pad."""
+    lay = (spec.get("board") or {}).get("layout") or {}
+    if lay.get("pico") or len(spec.get("parts") or []) < 80 or os.environ.get("KICAD_AGENT_PLACER", "1") == "0":
+        return ""
+    return ("--router.fanout.enabled=false --router.autorouter.exit_stubs=true --router.autorouter.via_in_pad="
+            + ("true" if int((spec.get("board") or {}).get("layers") or 2) >= 6 else "false"))
+
+
+def measure_layout(spec: dict, hints) -> dict:   # plan-fix v1.6
+    """Places the board on the Pi with this layout plan and returns the measurements (nothing is routed or saved)."""
+    board = spec["board"]
+    trial = {**spec, "board": {**board, "layout": {**(board.get("layout") or {}), "hints": hints or {}}}}
+    remote = REMOTE.format(rflags="", rtime="00:01:00", image=IMAGE, w=float(board["width_mm"]), h=float(board["height_mm"]),
+                           layers=int(board["layers"]), jar=FREEROUTING_JAR, java=JAVA_IMAGE, route="check", passes=1, rsec=60)
+    proc = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PI, remote],
+                          input=pack(trial), capture_output=True, timeout=3600)
+    if proc.returncode != 0:
+        raise RuntimeError("placing on the Pi failed: " + " | ".join(
+            [l for l in proc.stderr.decode("utf-8", "replace").strip().splitlines() if "memory leak" not in l][-4:]))
+    with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as tar:
+        for m in tar.getmembers():
+            if m.isfile() and os.path.basename(m.name) == "layout_check.json":
+                return json.loads(tar.extractfile(m).read())
+    raise RuntimeError("the Pi returned no measurements")
+
+
+def plan_layout(spec: dict) -> str:   # plan-fix v1.6
+    """The language model plans the layout and corrects it from the measurements. Never stops the board from being built."""
+    try:
+        from . import layout_step as LS
+        if not LS.enabled(spec):
+            return ""
+        hints, best, report = LS.improve(spec, lambda h: measure_layout(spec, h))
+        spec["board"].setdefault("layout", {})["hints"] = hints or {}
+        return f"layout planned by the model, score per round (0 is best): {', '.join(report)}"
+    except Exception as e:
+        print(f"[layout] skipped: {str(e)[:300]}", file=sys.stderr, flush=True)
+        return f"layout plan skipped ({str(e)[:120]}), built-in rules used"
+
+
+def make_pcb(spec: dict, folder: Path) -> str:
+    """Builds the board into folder. Returns a short summary for the model and the user."""
+    board = spec.get("board")
+    errors = board_errors(board)
+    if errors:
+        raise ValueError("; ".join(errors))
+    folder.mkdir(parents=True, exist_ok=True)
+    _layout_note = plan_layout(spec)   # plan-fix v1.6
+    # plan-fix v1: big boards get longer, and at the limit the router saves what it has routed so far
+    rsec = ROUTE_SECONDS if len(spec.get("parts") or []) < 150 else max(ROUTE_SECONDS, 5400 if int(board['layers']) >= 6 else 2700)
+    remote = REMOTE.format(rflags=_router_flags(spec), rtime=f"{rsec // 3600:02d}:{rsec // 60 % 60:02d}:{rsec % 60:02d}", image=IMAGE, w=float(board["width_mm"]), h=float(board["height_mm"]),
+                           layers=int(board["layers"]), jar=FREEROUTING_JAR, java=JAVA_IMAGE,
+                           route=1 if board.get("route") else 0, passes=ROUTE_PASSES, rsec=rsec)
+    proc = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PI, remote],
+                          input=pack(spec), capture_output=True, timeout=9000 + rsec)
+    if proc.returncode != 0:
+        tail = [l for l in proc.stderr.decode("utf-8", "replace").strip().splitlines()
+                if "detected a memory leak" not in l][-8:]   # agent-rules v4.2
+        raise RuntimeError("PCB build on the Pi failed: " + " | ".join(tail))
+    files = unpack(proc.stdout, folder)
+    if f"{spec['name']}.kicad_pcb" not in files:
+        raise RuntimeError(f"the Pi returned no board file (got: {', '.join(files) or 'nothing'})")
+    rep = json.loads((folder / "pcb_report.json").read_text(encoding="utf-8"))
+    parts = [f"{rep['board']}, {rep['footprints']} footprints placed, {rep['nets']} nets"]
+    if rep.get("outside_board"):
+        parts.append("did not fit, parked right of the board: " + ", ".join(rep["outside_board"]))
+    if rep.get("problems"):
+        parts.append("problems: " + "; ".join(rep["problems"]))
+    r = rep.get("routing") or {}   # agent-rules v1
+    if r.get("imported"):
+        parts.append(f"routed by Freerouting ({r.get('tracks', 0)} track segments, {r.get('vias', 0)} vias), GND pour on B.Cu")
+    elif r.get("error"):
+        parts.append("not routed: " + str(r["error"])[:300])
+    elif board.get("route"):
+        _log = folder / "freerouting.log"
+        parts.append("not routed: " + (_log.read_text(encoding="utf-8", errors="replace").strip().splitlines() or ["no log"])[-1][:300]
+                     if _log.exists() else "not routed")
+    d = rep.get("drc") or {}
+    if "error" in d:
+        parts.append("DRC did not run: " + d["error"])
+    else:
+        parts.append(f"DRC: {d.get('unrouted_connections', 0)} connections to route"
+                     + (", other: " + ", ".join(f"{k} {v}" for k, v in d.get("violations", {}).items())
+                        if d.get("violations") else ", no other violations"))
+    if r.get("pnp_files"):   # agent-rules v4.7/v4.8
+        _c = r.get("pnp_counts") or {}
+        parts.append(f"pick-and-place / JLCPCB files: {', '.join(r['pnp_files'])} ({_c.get('top', 0)} top, "
+                     f"{_c.get('bottom', 0)} bottom parts; origin = board lower-left corner, mm)")
+    try:   # agent-rules v3
+        _r = rep.get("routing") or {}
+        _extra = []
+        if _r.get("test_points"):
+            _extra.append(f"{len(_r['test_points'])} bottom test pads (by vias)")
+        if _r.get("stitching_vias"):
+            _extra.append(f"{_r['stitching_vias']} ground stitching vias")
+        if _r.get("ground_vias"):
+            _extra.append(f"{_r['ground_vias']} ground vias at SMD pads")
+        if _r.get("bottom_mm") is not None:
+            _extra.append(f"{_r['bottom_mm']} mm of bottom-layer track")
+        if _layout_note:   # plan-fix v1.6
+            parts.append(_layout_note)
+        if rep.get("layout_score") is not None:
+            parts.append(f"layout check of the finished board: {rep['layout_score']} points"
+                         + (" (" + ", ".join(f"{k} {v}" for k, v in rep["layout_findings"].items()) + ")" if rep.get("layout_findings") else ""))
+        if _extra:
+            parts.append("board: " + ", ".join(_extra))
+        _warn = [n for n in rep.get("notes", []) if n.startswith("WARNING") or "want under 3 mm" in n
+                 or "cut the ground plane" in n or n.startswith("USB pair")]
+        if _warn:
+            parts.append("check: " + "; ".join(_warn))
+        _ask = [n for n in rep.get("notes", []) if n.startswith("silkscreen pin labels: off")]
+        if _ask:
+            parts.append("QUESTION for the user: add silkscreen pin labels (net names by each connector pin) and the "
+                         "board name/version? Answer 'add silkscreen pin labels' to rebuild with them")
+    except Exception:
+        pass
+    return ". ".join(parts)
+
+
+def saved_projects() -> list[str]:
+    """Names of projects saved on this machine (each has ~/kicad-work/<name>/spec.json)."""
+    from .core import LOCAL_STAGE
+    return sorted(p.parent.name for p in LOCAL_STAGE.glob("*/spec.json"))
+
+
+def pcb_for_saved(name: str, board: dict) -> str:
+    """Builds the PCB for a saved project, then updates its NAS folder and Forgejo repo."""
+    from .core import LOCAL_STAGE, NAME_RE, NAS_OUTPUTS, forgejo_publish, smb
+    if not NAME_RE.fullmatch(name or ""):
+        raise ValueError("project name must use only letters, digits, _ or -")
+    errors = board_errors(board)
+    if errors:
+        raise ValueError("; ".join(errors))
+    folder = LOCAL_STAGE / name
+    spec_path = folder / "spec.json"
+    if not spec_path.exists():
+        raise ValueError(f"no saved project named {name}. Saved projects: {', '.join(saved_projects()) or 'none'}")
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    _bom_note = ""
+    try:   # bom_pn v1: fill MFG PNs for saved designs too, and rewrite the schematic with them
+        from .bom_pn_client import fill as _bom_fill
+        from .parts_mcp import call_parts_tool as _cpt
+        _bom_note = _bom_fill(spec, _cpt)
+        if _bom_note and " for 0 of " not in _bom_note and "failed" not in _bom_note:
+            from .schematic import write_schematic as _ws
+            _ws(spec, folder)
+    except Exception as _e:
+        _bom_note = f"MFG PN lookup skipped: {str(_e)[:160]}"
+    _hints = ((spec.get("board") or {}).get("layout") or {}).get("hints")   # plan-fix v1.6: start from the last plan
+    spec["board"] = {"width_mm": board["width_mm"], "height_mm": board["height_mm"], "layers": board["layers"]}
+    try:   # agent-rules v1: layout hints and routing for saved designs too
+        from . import board_rules as _BR
+        _BR.add_layout(spec)
+    except Exception:
+        pass
+    if _hints:
+        spec["board"].setdefault("layout", {})["hints"] = _hints
+    summary = make_pcb(spec, folder)
+    spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
+    from .core import store   # plan-fix v1.6.6
+    return f"{summary}. {_bom_note + '. ' if _bom_note else ''}{store(name, folder)}"

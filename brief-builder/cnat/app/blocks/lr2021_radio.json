@@ -1,0 +1,358 @@
+{
+ "title": "LR2021 radio with TCXO",
+ "summary": "Semtech LR2021 with 2.2 uH SIMO inductor, 32 MHz TCXO, 470 ohm series resistors and NSS and NRESET pull-ups. SPI is SPI1_SCK, SPI1_MOSI, SPI1_MISO, RFA_NSS; plus RFA_NRESET, RFA_BUSY and the interrupt lines RFA_DIO8 and RFA_DIO9. Use together with lr2021_match_fem and fem_sky66122: the RFA_ nets between them must be joined.",
+ "nets": [
+  "SPI1_SCK",
+  "SPI1_MOSI",
+  "SPI1_MISO",
+  "RFA_NSS",
+  "RFA_NRESET",
+  "RFA_BUSY",
+  "RFA_DIO8",
+  "RFA_DIO9",
+  "3V3",
+  "RFA_VR_PA",
+  "RFA_RFO_LF",
+  "RFA_RFI_LF",
+  "RFA_RFO_HF",
+  "RFA_RFI_HF",
+  "RFA_DIO7",
+  "RFA_DIO10",
+  "RFA_DIO11"
+ ],
+ "optional": [],
+ "exact_sizes": true,
+ "rails": {},
+ "notes": [
+  "ready block \"LR2021 radio with TCXO\": checked on paper, not built and measured yet."
+ ],
+ "rows": [
+  {
+   "ref": "U801",
+   "value": "LR2021",
+   "symbol": "Powell_RF:LR2021",
+   "footprint": "Package_DFN_QFN:QFN-32-1EP_5x5mm_P0.5mm_EP3.7x3.7mm",
+   "pins": {
+    "1": "RFA_VR_PA",
+    "2": "VPAX",
+    "4": "XTA",
+    "6": "VTCXO",
+    "7": "LR_DIO11",
+    "8": "LR_DIO10",
+    "9": "LR_DIO9",
+    "10": "LR_DIO8",
+    "11": "LR_DIO7",
+    "12": "VDCC",
+    "13": "VPAX",
+    "14": "LXB",
+    "15": "GND",
+    "16": "LXA",
+    "17": "3V3",
+    "18": "DIO6",
+    "19": "DIO5",
+    "20": "LR_NRESET",
+    "21": "LR_MISO",
+    "22": "LR_MOSI",
+    "23": "LR_SCK",
+    "24": "LR_NSS",
+    "25": "LR_BUSY",
+    "26": "VDCC",
+    "27": "RFA_RFO_LF",
+    "28": "RFA_RFO_LF",
+    "29": "RFA_RFI_LF",
+    "30": "GND",
+    "31": "RFA_RFI_HF",
+    "32": "RFA_RFO_HF",
+    "33": "GND"
+   }
+  },
+  {
+   "ref": "R801",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_SCK",
+    "2": "SPI1_SCK"
+   }
+  },
+  {
+   "ref": "R802",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_MISO",
+    "2": "SPI1_MISO"
+   }
+  },
+  {
+   "ref": "R803",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_MOSI",
+    "2": "SPI1_MOSI"
+   }
+  },
+  {
+   "ref": "R804",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_NSS",
+    "2": "RFA_NSS"
+   }
+  },
+  {
+   "ref": "R805",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_BUSY",
+    "2": "RFA_BUSY"
+   }
+  },
+  {
+   "ref": "R806",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_NRESET",
+    "2": "RFA_NRESET"
+   }
+  },
+  {
+   "ref": "R807",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_DIO7",
+    "2": "RFA_DIO7"
+   }
+  },
+  {
+   "ref": "R808",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_DIO8",
+    "2": "RFA_DIO8"
+   }
+  },
+  {
+   "ref": "R809",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_DIO9",
+    "2": "RFA_DIO9"
+   }
+  },
+  {
+   "ref": "R810",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_DIO10",
+    "2": "RFA_DIO10"
+   }
+  },
+  {
+   "ref": "R811",
+   "value": "470R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "LR_DIO11",
+    "2": "RFA_DIO11"
+   }
+  },
+  {
+   "ref": "R812",
+   "value": "10k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "3V3",
+    "2": "RFA_NSS"
+   }
+  },
+  {
+   "ref": "R813",
+   "value": "10k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "3V3",
+    "2": "RFA_NRESET"
+   }
+  },
+  {
+   "ref": "C801",
+   "value": "100nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "3V3",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C802",
+   "value": "4.7uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "3V3",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L801",
+   "value": "2.2uH LQM18PN2R2MGH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_0603_1608Metric",
+   "pins": {
+    "1": "LXA",
+    "2": "LXB"
+   }
+  },
+  {
+   "ref": "C803",
+   "value": "1uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "VDCC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C804",
+   "value": "1uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "VDCC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C805",
+   "value": "2.2uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "VPAX",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C806",
+   "value": "2.2uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "VPAX",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C807",
+   "value": "1nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "RFA_VR_PA",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "TP801",
+   "value": "RFA_VR_PA",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "RFA_VR_PA"
+   }
+  },
+  {
+   "ref": "TP802",
+   "value": "DIO5",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "DIO5"
+   }
+  },
+  {
+   "ref": "TP803",
+   "value": "DIO6",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "DIO6"
+   }
+  },
+  {
+   "ref": "FB801",
+   "value": "600R",
+   "symbol": "Device:FerriteBead",
+   "footprint": "Inductor_SMD:L_0603_1608Metric",
+   "pins": {
+    "1": "VTCXO",
+    "2": "TCXO_VCC"
+   }
+  },
+  {
+   "ref": "C808",
+   "value": "100nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "TCXO_VCC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "Y801",
+   "value": "TG2520SMN-32.0000M-ECGNNM0",
+   "symbol": "Oscillator:TG2520SMN-xx.xxxxxxMhz-xxxxNM",
+   "footprint": "Oscillator:Oscillator_SMD_SeikoEpson_TG2520SMN-xxx-xxxxxx-4Pin_2.5x2.0mm",
+   "pins": {
+    "2": "GND",
+    "3": "TCXO_OUT",
+    "4": "TCXO_VCC"
+   }
+  },
+  {
+   "ref": "R814",
+   "value": "220R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "TCXO_OUT",
+    "2": "TCXO_R"
+   }
+  },
+  {
+   "ref": "C809",
+   "value": "10pF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "TCXO_R",
+    "2": "XTA"
+   }
+  }
+ ]
+}

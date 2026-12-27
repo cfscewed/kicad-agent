@@ -1,0 +1,177 @@
+{
+ "title": "Three supplies joined without back-feed (5 V, USB, 5 to 13 V)",
+ "summary": "Three LTC4412 with AO3401A P-channel MOSFETs join 5V0, VBUS and an external 5 to 13 V header into VSYS (2 x 22 uF). VEXT is the external input, with its own 2-pin header, jumper and TVS.",
+ "nets": [
+  "5V0",
+  "VBUS",
+  "VSYS",
+  "VEXT"
+ ],
+ "optional": [
+  "VEXT"
+ ],
+ "exact_sizes": false,
+ "rails": {
+  "VSYS": 13,
+  "VEXT": 13,
+  "VEXT_SW": 13,
+  "VBUS": 5.5
+ },
+ "notes": [
+  "ready block \"Three supplies joined without back-feed (5 V, USB, 5 to 13 V)\": checked on paper, not built and measured yet."
+ ],
+ "rows": [
+  {
+   "ref": "U301",
+   "value": "LTC4412",
+   "symbol": "Power_Management:LTC4412xS6",
+   "footprint": "Package_TO_SOT_SMD:TSOT-23-6",
+   "pins": {
+    "1": "5V0",
+    "2": "GND",
+    "3": "GND",
+    "5": "OR_G0",
+    "6": "VSYS"
+   }
+  },
+  {
+   "ref": "Q301",
+   "value": "AO3401A",
+   "symbol": "Transistor_FET:AO3401A",
+   "footprint": "Package_TO_SOT_SMD:SOT-23",
+   "pins": {
+    "1": "OR_G0",
+    "2": "VSYS",
+    "3": "5V0"
+   }
+  },
+  {
+   "ref": "C301",
+   "value": "100nF 50V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "5V0",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "U302",
+   "value": "LTC4412",
+   "symbol": "Power_Management:LTC4412xS6",
+   "footprint": "Package_TO_SOT_SMD:TSOT-23-6",
+   "pins": {
+    "1": "VBUS",
+    "2": "GND",
+    "3": "GND",
+    "5": "OR_G1",
+    "6": "VSYS"
+   }
+  },
+  {
+   "ref": "Q302",
+   "value": "AO3401A",
+   "symbol": "Transistor_FET:AO3401A",
+   "footprint": "Package_TO_SOT_SMD:SOT-23",
+   "pins": {
+    "1": "OR_G1",
+    "2": "VSYS",
+    "3": "VBUS"
+   }
+  },
+  {
+   "ref": "C302",
+   "value": "100nF 50V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "VBUS",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "U303",
+   "value": "LTC4412",
+   "symbol": "Power_Management:LTC4412xS6",
+   "footprint": "Package_TO_SOT_SMD:TSOT-23-6",
+   "pins": {
+    "1": "VEXT_SW",
+    "2": "GND",
+    "3": "GND",
+    "5": "OR_G2",
+    "6": "VSYS"
+   }
+  },
+  {
+   "ref": "Q303",
+   "value": "AO3401A",
+   "symbol": "Transistor_FET:AO3401A",
+   "footprint": "Package_TO_SOT_SMD:SOT-23",
+   "pins": {
+    "1": "OR_G2",
+    "2": "VSYS",
+    "3": "VEXT_SW"
+   }
+  },
+  {
+   "ref": "C303",
+   "value": "100nF 50V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "VEXT_SW",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "J301",
+   "value": "VEXT",
+   "symbol": "Connector_Generic:Conn_01x02",
+   "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+   "pins": {
+    "1": "VEXT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "JP301",
+   "value": "VEXT_EN",
+   "symbol": "Jumper:Jumper_2_Open",
+   "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+   "pins": {
+    "1": "VEXT",
+    "2": "VEXT_SW"
+   }
+  },
+  {
+   "ref": "D301",
+   "value": "SMAJ15A",
+   "symbol": "Diode:SMAJ15A",
+   "footprint": "Diode_SMD:D_SMA",
+   "pins": {
+    "1": "VEXT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C304",
+   "value": "22uF 25V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1206_3216Metric",
+   "pins": {
+    "1": "VSYS",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C305",
+   "value": "22uF 25V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1206_3216Metric",
+   "pins": {
+    "1": "VSYS",
+    "2": "GND"
+   }
+  }
+ ]
+}

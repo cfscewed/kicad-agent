@@ -1,0 +1,85 @@
+{
+ "title": "Load switch for a FEM or other 3 to 5 V load",
+ "summary": "TPS22810 with 100k pull-down on the enable FEM_A_EN (off at reset), 10 uF in and out. A solder jumper feeds it from 3V6_FEM_A (as delivered) or 5V0. Output VFEM_A.",
+ "nets": [
+  "3V6_FEM_A",
+  "5V0",
+  "FEM_A_EN",
+  "VFEM_A"
+ ],
+ "optional": [],
+ "exact_sizes": false,
+ "rails": {
+  "VFEM_A": 5.5
+ },
+ "notes": [
+  "ready block \"Load switch for a FEM or other 3 to 5 V load\": checked on paper, not built and measured yet."
+ ],
+ "rows": [
+  {
+   "ref": "JP501",
+   "value": "FEM A FEED",
+   "symbol": "Jumper:SolderJumper_3_Bridged12",
+   "footprint": "Jumper:SolderJumper-3_P1.3mm_Bridged12_RoundedPad1.0x1.5mm",
+   "pins": {
+    "1": "3V6_FEM_A",
+    "2": "FEMA_FEED",
+    "3": "5V0"
+   }
+  },
+  {
+   "ref": "U501",
+   "value": "TPS22810",
+   "symbol": "Power_Management:TPS22810DBV",
+   "footprint": "Package_TO_SOT_SMD:SOT-23-6",
+   "pins": {
+    "1": "FEMA_FEED",
+    "2": "GND",
+    "3": "FEM_A_EN",
+    "4": "CT_A",
+    "5": "VFEM_A",
+    "6": "VFEM_A"
+   }
+  },
+  {
+   "ref": "R501",
+   "value": "100k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "FEM_A_EN",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C501",
+   "value": "1nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "CT_A",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C502",
+   "value": "10uF 10V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "FEMA_FEED",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C503",
+   "value": "10uF 10V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "VFEM_A",
+    "2": "GND"
+   }
+  }
+ ]
+}

@@ -1,0 +1,1260 @@
+{
+  "_comment": "Connection rules per symbol name (fnmatch pattern, e.g. 'STM32H7*'). 'notes' are shown to the model with the pin table; the other keys are checked by validate_spec/save_project. Pin names must match the KiCad symbol. private: pins whose net may not be shared with another instance of the same part. net_has_part: the pin's net must include a part whose ref starts with one of the prefixes. forbid_resistor_to: no resistor from the pin's net to these nets. crystal_caps: when a crystal (Y/X) is on the pin's net, a capacitor to GND must be too. when/apart/net_only/fet/fb_divider/bridge/any_connected/net_forbid_part/pinmux: see part_rules.py. A symbol pattern may map to a list of rules.",
+  "LR2021": {
+    "notes": "LR2021 (datasheet Table 2-1): VDCC1 (SIMO output) MUST connect to VDCC2; VPAX1 (SIMO PA output) MUST connect to VPAX2 - never feed VDCC2/VPAX2 from 3V3. Put the SIMO inductor between LXA and LXB; GND_DCC to GND. VBAT is the only supply input from the 3V3 rail. Clock: 32 MHz TCXO into XTA, powered from VTCXO (or a 32 MHz crystal across XTA/XTB). NRESET, BUSY, NSS, SCK, MOSI, MISO go to the MCU; use DIO pins for IRQ and RF switch/FEM control. RF ports (RFO_HF, RFI_HF, RFO_LF1/2, RFI_LF) need matching networks per the E792V01A reference before any connector. Each LR2021 needs its OWN nets for LXA, LXB, VDCC, VPAX, VR_PA, XTA, XTB and VTCXO (e.g. RFA_LXA / RFB_LXA) - never share these between two radios. NRESET, BUSY, NSS, SCK, MOSI and MISO go to the MCU through their shared nets (e.g. RFA_NRESET, RFA_BUSY) - never tie them to 3V3, GND or another rail. With a TCXO: TCXO output to XTA, TCXO supply from VTCXO, and XTB left unconnected (leave it out of pins). VR_PA is the PA supply output: decouple it and feed the PA matching network per the E792V01A reference; RFO/RFI pins go through matching to the antenna connector on one named net per path. Semtech's reference puts one ferrite bead in series between VDCC1 and VDCC2 and one between VPAX1 and VPAX2, with a capacitor at each pin (AN1200.116 Figure 1, FB12 and FB13).",
+    "join": [
+      [
+        "VDCC1",
+        "VDCC2"
+      ],
+      [
+        "VPAX1",
+        "VPAX2"
+      ]
+    ],
+    "connected": [
+      "VBAT",
+      "LXA",
+      "LXB",
+      "XTA",
+      "GND_DCC",
+      "NRESET",
+      "BUSY",
+      "NSS",
+      "SCK",
+      "MOSI",
+      "MISO"
+    ],
+    "two_terminal": [
+      {
+        "a": "LXA",
+        "b": "LXB",
+        "ref_prefix": "L",
+        "what": "SIMO inductor"
+      }
+    ],
+    "on_net": {
+      "GND_DCC": [
+        "GND"
+      ]
+    },
+    "forbid_nets": {
+      "VDCC2": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "VBUS*",
+        "VIN*"
+      ],
+      "VPAX2": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "VBUS*",
+        "VIN*"
+      ],
+      "NRESET": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "BUSY": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "NSS": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "SCK": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "MOSI": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "MISO": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ]
+    },
+    "private": [
+      "LXA",
+      "LXB",
+      "VDCC1",
+      "VDCC2",
+      "VPAX1",
+      "VPAX2",
+      "VR_PA",
+      "XTA",
+      "XTB",
+      "VTCXO*",
+      "NRESET",
+      "BUSY",
+      "NSS"
+    ],
+    "net_has_part": [
+      {
+        "pin": "XTA",
+        "ref_prefix": [
+          "Y",
+          "X",
+          "OSC"
+        ],
+        "what": "32 MHz crystal or TCXO (ref Y..)"
+      }
+    ],
+    "any_connected": [
+      "RFO_HF",
+      "RFI_HF",
+      "RFO_LF1",
+      "RFO_LF2",
+      "RFI_LF"
+    ],
+    "net_forbid_part": {
+      "VR_PA": [
+        "J"
+      ]
+    },
+    "join_bead": true
+  },
+  "SX1280": {
+    "notes": "SX1280 (datasheet Table 2-1): DCC_FB (regulator output) MUST connect to VBAT_IN; DCC_SW goes through the DC-DC inductor to DCC_FB; VBAT and VBAT_IO from the supply (VBAT_IO <= VBAT). Clock: 52 MHz crystal/TCXO on XTA/XTB. RFIO needs the matching network from the reference design.",
+    "join": [
+      [
+        "DCC_FB",
+        "VBAT_IN"
+      ]
+    ],
+    "connected": [
+      "VBAT",
+      "VBAT_IO",
+      "XTA",
+      "NRESET",
+      "BUSY",
+      "NSS_CTS",
+      "SCK_RTSN",
+      "MOSI_RX",
+      "MISO_TX"
+    ],
+    "forbid_nets": {
+      "VBAT_IN": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "VBUS*",
+        "VIN*"
+      ],
+      "NRESET": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "BUSY": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "NSS_CTS": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "SCK_RTSN": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "MOSI_RX": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ],
+      "MISO_TX": [
+        "3V3*",
+        "+3V3*",
+        "5V*",
+        "+5V*",
+        "GND*",
+        "VBAT*",
+        "VDD*",
+        "VCC*",
+        "VIN*",
+        "VBUS*"
+      ]
+    },
+    "private": [
+      "DCC_FB",
+      "DCC_SW",
+      "VBAT_IN",
+      "VR_PA",
+      "XTA",
+      "XTB",
+      "NRESET",
+      "BUSY",
+      "NSS_CTS"
+    ],
+    "net_has_part": [
+      {
+        "pin": "XTA",
+        "ref_prefix": [
+          "Y",
+          "X",
+          "OSC"
+        ],
+        "what": "52 MHz crystal or TCXO (ref Y..)"
+      }
+    ]
+  },
+  "STM32H7*": {
+    "notes": "STM32H7: VBAT max 3.6 V - tie it to 3V3 (or a backup cell), NEVER to 5 V, VBUS or VIN. NRST: NO pull-down resistor (it would hold the MCU in reset) - internal pull-up, 100 nF to GND and the SWD header only. HSE crystal on PH0/PH1 (OSC_IN/OSC_OUT) needs a load capacitor from each pin to GND (typically 2x(CL-3 pF), e.g. 10-20 pF). Each VCAP pin needs a low-ESR ceramic (2.2 uF class, not 100 nF). VDDA/VREF+ on 3V3 with 100 nF + 1 uF. BOOT0 10k pull-down to GND. One 100 nF per VDD pin plus 4.7-10 uF bulk.",
+    "max_voltage": {
+      "VBAT": 3.6,
+      "VDD": 3.6,
+      "VDDA": 3.6,
+      "VREF+": 3.6
+    },
+    "cap_on": [
+      {
+        "pin": "VCAP*",
+        "min_uF": 1.0,
+        "what": "VCAP capacitor (2.2 uF class)"
+      }
+    ],
+    "forbid_resistor_to": {
+      "NRST": [
+        "GND*"
+      ]
+    },
+    "crystal_caps": [
+      {
+        "pin": "PH0*",
+        "what": "HSE load capacitor to GND (10-20 pF)"
+      },
+      {
+        "pin": "PH1*",
+        "what": "HSE load capacitor to GND (10-20 pF)"
+      }
+    ],
+    "pinmux": true
+  },
+  "TPS7A47*": {
+    "notes": "TPS7A47 ANY-OUT: Vout = 1.4 V + the sum of the ANY-OUT pins (0.1V, 0.2V, 0.4V, 0.8V, 1.6V, 3.2V, 6.4V) tied to GND; leave the others OPEN (omit them from pins). For 3.3 V tie only 1.6V, 0.2V and 0.1V to GND (1.4+1.6+0.2+0.1). For 5 V tie 3.2V and 0.4V. No external divider is needed. Name the output net by its voltage (3V3). NR needs a noise-reduction capacitor to GND (10 nF typical). EN to IN or a control signal. SENSE/FB connects to OUT (it is the regulation feedback - never leave it open).",
+    "anyout": {
+      "base": 1.4,
+      "out_pin": "OUT",
+      "in_pin": "IN",
+      "gnd_nets": [
+        "GND"
+      ],
+      "pins": {
+        "0.1V": 0.1,
+        "0.2V": 0.2,
+        "0.4V": 0.4,
+        "0.8V": 0.8,
+        "1.6V": 1.6,
+        "3.2V": 3.2,
+        "6.4V": 6.4
+      }
+    },
+    "cap_on": [
+      {
+        "pin": "NR",
+        "min_uF": 0.001,
+        "what": "noise-reduction capacitor to GND (10 nF typical)"
+      }
+    ],
+    "join": [
+      [
+        "OUT",
+        "SENSE/FB"
+      ]
+    ]
+  },
+  "STM32[!H]*": {
+    "pinmux": true
+  },
+  "STM32H[!7]*": {
+    "pinmux": true
+  },
+  "LTC4357*": {
+    "notes": "LTC4357 ideal diode: the N-MOSFET's SOURCE goes to IN (input side) and its DRAIN to OUT (load side), GATE straight to the MOSFET gate with no resistor. The MOSFET must be rated above the highest input voltage (Vds >= 60 V for a 12S pack). VDD goes to OUT (directly, or through an RC hold-up), never to IN. Do not add a diode across the MOSFET. Use a single N-MOSFET rated for at least 1.25x the maximum input voltage (Vds) and the full load current with margin, in a power package (SO-8/PowerPAK/DPAK) - not half of a dual small-signal part.",
+    "fet": {
+      "gate": "GATE",
+      "source": "IN",
+      "drain": "OUT",
+      "what": "For an ideal diode the body diode must point from input to load."
+    },
+    "forbid_resistor_to": {
+      "GATE": [
+        "*"
+      ]
+    },
+    "connected": [
+      "IN",
+      "OUT",
+      "GATE"
+    ],
+    "join": [
+      [
+        "VDD",
+        "OUT"
+      ]
+    ],
+    "bridge": [
+      {
+        "a": "IN",
+        "b": "OUT",
+        "what": "Nothing 2-pin goes straight across IN/OUT: the MOSFET's body diode already conducts until the LTC4357 turns it on, and a Schottky in parallel only adds parts (and its own reverse rating)."
+      }
+    ]
+  },
+  "LM5164*": {
+    "notes": "LM5164 buck: an on-time resistor on RON (value from the datasheet for VIN/VOUT/frequency) - never tie RON straight to VIN; a bootstrap capacitor (e.g. 2.2 nF-100 nF per datasheet) between BST and SW; SW goes straight to the inductor (no resistor), inductor to the output rail with output capacitors; FB divider from the output rail to GND: Vout = 1.2 V x (1 + Rtop/Rbottom), e.g. 100k/31.6k for 5 V. Inductor value per the datasheet for the input range (tens of uH at 50 V in).",
+    "apart": [
+      [
+        "RON",
+        "VIN"
+      ]
+    ],
+    "net_has_part": [
+      {
+        "pin": "RON",
+        "ref_prefix": [
+          "R"
+        ],
+        "what": "on-time resistor (RON)"
+      },
+      {
+        "pin": "SW",
+        "ref_prefix": [
+          "L"
+        ],
+        "what": "buck inductor"
+      }
+    ],
+    "two_terminal": [
+      {
+        "a": "BST",
+        "b": "SW",
+        "ref_prefix": "C",
+        "what": "bootstrap capacitor"
+      }
+    ],
+    "net_only": {
+      "SW": [
+        "L",
+        "C"
+      ]
+    },
+    "fb_divider": {
+      "pin": "FB",
+      "vref": 1.2
+    }
+  },
+  "BME280": {
+    "when": {
+      "SCK": [
+        "*SCL*",
+        "*I2C*"
+      ]
+    },
+    "notes": "BME280 in I2C mode: SCK = SCL, SDI = SDA, CSB tied to VDDIO (selects I2C), SDO to GND (address 0x76) or VDDIO (0x77). SDO is NOT the data line in I2C mode.",
+    "join": [
+      [
+        "CSB",
+        "VDDIO"
+      ]
+    ],
+    "on_net": {
+      "SDI": [
+        "*SDA*"
+      ],
+      "SCK": [
+        "*SCL*"
+      ],
+      "SDO": [
+        "GND*",
+        "*3V3*",
+        "*1V8*",
+        "*VDD*"
+      ]
+    },
+    "mcu_function": {
+      "SCK": [
+        "I2C*_SCL"
+      ],
+      "SDI": [
+        "I2C*_SDA"
+      ]
+    }
+  },
+  "LED*": {
+    "notes": "LED: MCU pin (or supply) - resistor - anode (A); cathode (K) - GND (or MCU pin - resistor - K, A to the supply). The resistor sits in SERIES: the net between it and the LED holds only those two parts. Never a resistor from the LED/MCU net to a rail.",
+    "forbid_nets": {
+      "A": [
+        "GND*"
+      ],
+      "K": [
+        "*3V3*",
+        "*5V*",
+        "VBUS*",
+        "VBAT*"
+      ]
+    },
+    "series_r": [
+      {
+        "pins": [
+          "A",
+          "K"
+        ],
+        "what": "current-limit resistor in series"
+      }
+    ],
+    "polarity": {
+      "a": "A",
+      "k": "K"
+    }
+  },
+  "SN65HVD23*": [
+    {
+      "notes": "CAN transceiver: the 120 ohm termination goes in series with the solder jumper (CANH - R - jumper - CANL) so it can be switched; nothing 2-pin sits straight across CANH/CANL.",
+      "bridge": [
+        {
+          "a": "CANH",
+          "b": "CANL",
+          "what": "Put the 120 ohm resistor in series with the solder jumper (CANH - R - jumper - CANL), never straight across the bus."
+        }
+      ],
+      "mcu_function": {
+        "D": [
+          "FDCAN*_TX",
+          "CAN*_TX"
+        ],
+        "R": [
+          "FDCAN*_RX",
+          "CAN*_RX"
+        ]
+      }
+    },
+    {
+      "notes": "Rs (slope/standby) must not float: GND for full speed, a resistor to GND for slope control, or an MCU pin for standby. When Rs goes to an MCU pin for standby, add a 10k pull-down so it is defined during reset.",
+      "connected": [
+        "Rs"
+      ],
+      "pull_if_mcu": [
+        {
+          "pin": "Rs",
+          "to": "GND*",
+          "what": "a 10k resistor from Rs to GND so the transceiver is enabled (high-speed mode) while the MCU is in reset"
+        }
+      ]
+    }
+  ],
+  "TJA1051*": {
+    "notes": "CAN transceiver: the 120 ohm termination goes in series with the solder jumper (CANH - R - jumper - CANL) so it can be switched; nothing 2-pin sits straight across CANH/CANL.",
+    "bridge": [
+      {
+        "a": "CANH",
+        "b": "CANL",
+        "what": "Put the 120 ohm resistor in series with the solder jumper (CANH - R - jumper - CANL), never straight across the bus."
+      }
+    ]
+  },
+  "TCAN*": {
+    "notes": "CAN transceiver: the 120 ohm termination goes in series with the solder jumper (CANH - R - jumper - CANL) so it can be switched; nothing 2-pin sits straight across CANH/CANL.",
+    "bridge": [
+      {
+        "a": "CANH",
+        "b": "CANL",
+        "what": "Put the 120 ohm resistor in series with the solder jumper (CANH - R - jumper - CANL), never straight across the bus."
+      }
+    ]
+  },
+  "MCP2562*": {
+    "notes": "CAN transceiver: the 120 ohm termination goes in series with the solder jumper (CANH - R - jumper - CANL) so it can be switched; nothing 2-pin sits straight across CANH/CANL.",
+    "bridge": [
+      {
+        "a": "CANH",
+        "b": "CANL",
+        "what": "Put the 120 ohm resistor in series with the solder jumper (CANH - R - jumper - CANL), never straight across the bus."
+      }
+    ]
+  },
+  "SN65HVD10*": {
+    "notes": "CAN transceiver: the 120 ohm termination goes in series with the solder jumper (CANH - R - jumper - CANL) so it can be switched; nothing 2-pin sits straight across CANH/CANL.",
+    "bridge": [
+      {
+        "a": "CANH",
+        "b": "CANL",
+        "what": "Put the 120 ohm resistor in series with the solder jumper (CANH - R - jumper - CANL), never straight across the bus."
+      }
+    ]
+  },
+  "Diode:*": {
+    "notes": "Diode: the cathode (K, the bar) is the positive side when it blocks. A clamp/TVS goes K to the rail, A to GND; a series/OR diode goes A to the input, K to the output; a buck catch diode goes K to SW, A to GND. K on GND with A on a rail is a forward-biased short across the supply.",
+    "forbid_nets": {
+      "K": [
+        "GND*"
+      ]
+    },
+    "forbid_why": {
+      "K": "with the cathode on GND the diode conducts from its anode net straight to ground (a short across that rail). Turn it round (A on GND, K on the rail) or remove it if it is not needed"
+    }
+  },
+  "Device:D": {
+    "notes": "Diode: the cathode (K, the bar) is the positive side when it blocks. A clamp/TVS goes K to the rail, A to GND; a series/OR diode goes A to the input, K to the output; a buck catch diode goes K to SW, A to GND. K on GND with A on a rail is a forward-biased short across the supply.",
+    "forbid_nets": {
+      "K": [
+        "GND*"
+      ]
+    },
+    "forbid_why": {
+      "K": "with the cathode on GND the diode conducts from its anode net straight to ground (a short across that rail). Turn it round (A on GND, K on the rail) or remove it if it is not needed"
+    }
+  },
+  "Device:D_Schottky*": {
+    "notes": "Diode: the cathode (K, the bar) is the positive side when it blocks. A clamp/TVS goes K to the rail, A to GND; a series/OR diode goes A to the input, K to the output; a buck catch diode goes K to SW, A to GND. K on GND with A on a rail is a forward-biased short across the supply.",
+    "forbid_nets": {
+      "K": [
+        "GND*"
+      ]
+    },
+    "forbid_why": {
+      "K": "with the cathode on GND the diode conducts from its anode net straight to ground (a short across that rail). Turn it round (A on GND, K on the rail) or remove it if it is not needed"
+    }
+  },
+  "Device:D_Zener*": {
+    "notes": "Diode: the cathode (K, the bar) is the positive side when it blocks. A clamp/TVS goes K to the rail, A to GND; a series/OR diode goes A to the input, K to the output; a buck catch diode goes K to SW, A to GND. K on GND with A on a rail is a forward-biased short across the supply.",
+    "forbid_nets": {
+      "K": [
+        "GND*"
+      ]
+    },
+    "forbid_why": {
+      "K": "with the cathode on GND the diode conducts from its anode net straight to ground (a short across that rail). Turn it round (A on GND, K on the rail) or remove it if it is not needed"
+    }
+  },
+  "USB_C_Receptacle*": {
+    "notes": "USB VBUS goes to its own net (VBUS): into the power path through a diode / ideal-diode / load switch, and to an MCU pin through a divider for VBUS sensing. Never tie VBUS straight to a board rail made by a regulator (5V0, 3V3): the regulator would back-feed the host. CC1/CC2 each need their own 5.1k to GND on a device.",
+    "forbid_nets": {
+      "VBUS": [
+        "5V*",
+        "+5V*",
+        "*_5V*",
+        "3V3*",
+        "+3V3*",
+        "*_3V3*"
+      ]
+    },
+    "forbid_why": {
+      "VBUS": "VBUS must be its own net (e.g. VBUS), joined to a rail only through a diode, ideal diode or load switch, or the board back-feeds the USB host"
+    }
+  },
+  "USB_C_Plug*": {
+    "notes": "USB VBUS goes to its own net (VBUS): into the power path through a diode / ideal-diode / load switch, and to an MCU pin through a divider for VBUS sensing. Never tie VBUS straight to a board rail made by a regulator (5V0, 3V3): the regulator would back-feed the host. CC1/CC2 each need their own 5.1k to GND on a device.",
+    "forbid_nets": {
+      "VBUS": [
+        "5V*",
+        "+5V*",
+        "*_5V*",
+        "3V3*",
+        "+3V3*",
+        "*_3V3*"
+      ]
+    },
+    "forbid_why": {
+      "VBUS": "VBUS must be its own net (e.g. VBUS), joined to a rail only through a diode, ideal diode or load switch, or the board back-feeds the USB host"
+    }
+  },
+  "USB_B_Micro*": {
+    "notes": "USB VBUS goes to its own net (VBUS): into the power path through a diode / ideal-diode / load switch, and to an MCU pin through a divider for VBUS sensing. Never tie VBUS straight to a board rail made by a regulator (5V0, 3V3): the regulator would back-feed the host. CC1/CC2 each need their own 5.1k to GND on a device.",
+    "forbid_nets": {
+      "VBUS": [
+        "5V*",
+        "+5V*",
+        "*_5V*",
+        "3V3*",
+        "+3V3*",
+        "*_3V3*"
+      ]
+    },
+    "forbid_why": {
+      "VBUS": "VBUS must be its own net (e.g. VBUS), joined to a rail only through a diode, ideal diode or load switch, or the board back-feeds the USB host"
+    }
+  },
+  "USB_B_Mini*": {
+    "notes": "USB VBUS goes to its own net (VBUS): into the power path through a diode / ideal-diode / load switch, and to an MCU pin through a divider for VBUS sensing. Never tie VBUS straight to a board rail made by a regulator (5V0, 3V3): the regulator would back-feed the host. CC1/CC2 each need their own 5.1k to GND on a device.",
+    "forbid_nets": {
+      "VBUS": [
+        "5V*",
+        "+5V*",
+        "*_5V*",
+        "3V3*",
+        "+3V3*",
+        "*_3V3*"
+      ]
+    },
+    "forbid_why": {
+      "VBUS": "VBUS must be its own net (e.g. VBUS), joined to a rail only through a diode, ideal diode or load switch, or the board back-feeds the USB host"
+    }
+  },
+  "MAX3485*": {
+    "notes": "RS-485 transceiver: RO goes to the MCU UART RX pin, DI to the UART TX pin (on pins that have that USART function); DE (and ~RE, tied to DE or on its own GPIO) on a GPIO. Fail-safe bias: A pulled up, B pulled down. Termination: 120 ohm in series with the solder jumper (A - R - jumper - B); nothing 2-pin sits straight across A/B.",
+    "mcu_function": {
+      "RO": [
+        "*ART*_RX"
+      ],
+      "DI": [
+        "*ART*_TX"
+      ]
+    },
+    "bridge": [
+      {
+        "a": "A",
+        "b": "B",
+        "what": "Put the 120 ohm termination in series with the solder jumper (A - R - jumper - B), never straight across the bus: a fixed resistor is always on and a jumper straight across shorts the bus."
+      }
+    ]
+  },
+  "MAX485*": {
+    "notes": "RS-485 transceiver: RO goes to the MCU UART RX pin, DI to the UART TX pin (on pins that have that USART function); DE (and ~RE, tied to DE or on its own GPIO) on a GPIO. Fail-safe bias: A pulled up, B pulled down. Termination: 120 ohm in series with the solder jumper (A - R - jumper - B); nothing 2-pin sits straight across A/B.",
+    "mcu_function": {
+      "RO": [
+        "*ART*_RX"
+      ],
+      "DI": [
+        "*ART*_TX"
+      ]
+    },
+    "bridge": [
+      {
+        "a": "A",
+        "b": "B",
+        "what": "Put the 120 ohm termination in series with the solder jumper (A - R - jumper - B), never straight across the bus: a fixed resistor is always on and a jumper straight across shorts the bus."
+      }
+    ]
+  },
+  "MAX348*": {
+    "notes": "RS-485 transceiver: RO goes to the MCU UART RX pin, DI to the UART TX pin (on pins that have that USART function); DE (and ~RE, tied to DE or on its own GPIO) on a GPIO. Fail-safe bias: A pulled up, B pulled down. Termination: 120 ohm in series with the solder jumper (A - R - jumper - B); nothing 2-pin sits straight across A/B.",
+    "mcu_function": {
+      "RO": [
+        "*ART*_RX"
+      ],
+      "DI": [
+        "*ART*_TX"
+      ]
+    },
+    "bridge": [
+      {
+        "a": "A",
+        "b": "B",
+        "what": "Put the 120 ohm termination in series with the solder jumper (A - R - jumper - B), never straight across the bus: a fixed resistor is always on and a jumper straight across shorts the bus."
+      }
+    ]
+  },
+  "SP348*": {
+    "notes": "RS-485 transceiver: RO goes to the MCU UART RX pin, DI to the UART TX pin (on pins that have that USART function); DE (and ~RE, tied to DE or on its own GPIO) on a GPIO. Fail-safe bias: A pulled up, B pulled down. Termination: 120 ohm in series with the solder jumper (A - R - jumper - B); nothing 2-pin sits straight across A/B.",
+    "mcu_function": {
+      "RO": [
+        "*ART*_RX"
+      ],
+      "DI": [
+        "*ART*_TX"
+      ]
+    },
+    "bridge": [
+      {
+        "a": "A",
+        "b": "B",
+        "what": "Put the 120 ohm termination in series with the solder jumper (A - R - jumper - B), never straight across the bus: a fixed resistor is always on and a jumper straight across shorts the bus."
+      }
+    ]
+  },
+  "SP485*": {
+    "notes": "RS-485 transceiver: RO goes to the MCU UART RX pin, DI to the UART TX pin (on pins that have that USART function); DE (and ~RE, tied to DE or on its own GPIO) on a GPIO. Fail-safe bias: A pulled up, B pulled down. Termination: 120 ohm in series with the solder jumper (A - R - jumper - B); nothing 2-pin sits straight across A/B.",
+    "mcu_function": {
+      "RO": [
+        "*ART*_RX"
+      ],
+      "DI": [
+        "*ART*_TX"
+      ]
+    },
+    "bridge": [
+      {
+        "a": "A",
+        "b": "B",
+        "what": "Put the 120 ohm termination in series with the solder jumper (A - R - jumper - B), never straight across the bus: a fixed resistor is always on and a jumper straight across shorts the bus."
+      }
+    ]
+  },
+  "THVD1*": {
+    "notes": "RS-485 transceiver: RO goes to the MCU UART RX pin, DI to the UART TX pin (on pins that have that USART function); DE (and ~RE, tied to DE or on its own GPIO) on a GPIO. Fail-safe bias: A pulled up, B pulled down. Termination: 120 ohm in series with the solder jumper (A - R - jumper - B); nothing 2-pin sits straight across A/B.",
+    "mcu_function": {
+      "RO": [
+        "*ART*_RX"
+      ],
+      "DI": [
+        "*ART*_TX"
+      ]
+    },
+    "bridge": [
+      {
+        "a": "A",
+        "b": "B",
+        "what": "Put the 120 ohm termination in series with the solder jumper (A - R - jumper - B), never straight across the bus: a fixed resistor is always on and a jumper straight across shorts the bus."
+      }
+    ]
+  },
+  "LAN8742A*": {
+    "notes": "LAN8742A RMII PHY. With a 25 MHz crystal on XTAL1/XTAL2 (each pin its own net, load capacitors to GND) the PHY makes the 50 MHz reference clock on nINT/REFCLKO (pin 14) - that pin goes to the MCU's ETH REF_CLK pin and LED2/nINTSEL is pulled low (10k) to select REFCLKO; with a 50 MHz oscillator instead, it feeds XTAL1/CLKIN and the MCU REF_CLK pin. VDDCR is the internal 1.2 V regulator output: only 1 uF + 470 pF to GND, never a supply. VDDIO, VDD1A, VDD2A on 3.3 V. RBIAS: 12.1k 1% to GND. TXP/TXN/RXP/RXN each need 49.9 ohm to 3.3 V, and the magnetics' centre taps (TCT/RCT) go to 3.3 V with a capacitor to GND. Straps (PHYAD0 on RXER, MODE on RXD0/RXD1/CRS_DV, REGOFF/nINTSEL on the LED pins) are 10k pulls - never 0 ohm - and can be left to the internal defaults (address 0, all modes).",
+    "mcu_function": {
+      "TXD0": [
+        "ETH*TXD0"
+      ],
+      "TXD1": [
+        "ETH*TXD1"
+      ],
+      "TXEN": [
+        "ETH*TX_EN"
+      ],
+      "RXD0*": [
+        "ETH*RXD0"
+      ],
+      "RXD1*": [
+        "ETH*RXD1"
+      ],
+      "CRS_DV*": [
+        "ETH*CRS_DV"
+      ],
+      "MDIO": [
+        "ETH_MDIO"
+      ],
+      "MDC": [
+        "ETH_MDC"
+      ]
+    },
+    "refclk": {
+      "xtal": "XTAL1*",
+      "out": "*REFCLKO",
+      "func": "ETH*REF_CLK"
+    },
+    "apart": [
+      [
+        "XTAL1*",
+        "XTAL2"
+      ],
+      [
+        "*REFCLKO",
+        "LED2*"
+      ]
+    ],
+    "net_only": {
+      "VDDCR": [
+        "C"
+      ]
+    },
+    "min_r": [
+      {
+        "pins": [
+          "MDIO",
+          "MDC",
+          "RXD0*",
+          "RXD1*",
+          "CRS_DV*",
+          "RXER*",
+          "LED1*",
+          "LED2*",
+          "TXD*",
+          "TXEN"
+        ],
+        "ohms": 1000,
+        "what": "a strap or pull resistor must be"
+      }
+    ],
+    "r_value": [
+      {
+        "pin": "RBIAS",
+        "ohms": 12100,
+        "tol": 0.02,
+        "what": "the 12.1k 1% bias resistor to GND"
+      }
+    ],
+    "net_has_part": [
+      {
+        "pin": "TXP",
+        "ref_prefix": [
+          "R"
+        ],
+        "what": "49.9 ohm termination to 3.3 V"
+      },
+      {
+        "pin": "TXN",
+        "ref_prefix": [
+          "R"
+        ],
+        "what": "49.9 ohm termination to 3.3 V"
+      },
+      {
+        "pin": "RXP",
+        "ref_prefix": [
+          "R"
+        ],
+        "what": "49.9 ohm termination to 3.3 V"
+      },
+      {
+        "pin": "RXN",
+        "ref_prefix": [
+          "R"
+        ],
+        "what": "49.9 ohm termination to 3.3 V"
+      }
+    ],
+    "connected": [
+      "XTAL2"
+    ]
+  },
+  "RJ45*": {
+    "notes": "RJ45 with magnetics: the centre taps (TCT, RCT) go to the PHY's analog supply (3.3 V for LAN8742A) with a capacitor to GND - never open.",
+    "connected": [
+      "TCT",
+      "RCT"
+    ]
+  },
+  "ICM-20602": [
+    {
+      "notes": "ICM-20602: REGOUT needs 100 nF to GND; FSYNC to GND when unused. SPI mode: SCL/SPC = SCK, SDA/SDI = MOSI, SAO/SDO = MISO, CS on a GPIO. I2C mode: CS to VDDIO, SCL/SPC = SCL, SDA/SDI = SDA, SAO/SDO sets the address (GND or VDDIO). There is no reset pin.",
+      "cap_on": [
+        {
+          "pin": "REGOUT",
+          "min_uF": 0.05,
+          "what": "100 nF capacitor to GND on REGOUT"
+        }
+      ],
+      "connected": [
+        "FSYNC",
+        "SAO*"
+      ]
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*SCK*",
+          "*SPI*",
+          "*SCLK*"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "SPI*_SCK"
+        ],
+        "SDA/SDI": [
+          "SPI*_MOSI"
+        ],
+        "SAO*": [
+          "SPI*_MISO"
+        ]
+      }
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*I2C*",
+          "*_SCL"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "I2C*_SCL"
+        ],
+        "SDA/SDI": [
+          "I2C*_SDA"
+        ]
+      }
+    }
+  ],
+  "ICM-20689": [
+    {
+      "notes": "ICM-20602: REGOUT needs 100 nF to GND; FSYNC to GND when unused. SPI mode: SCL/SPC = SCK, SDA/SDI = MOSI, SAO/SDO = MISO, CS on a GPIO. I2C mode: CS to VDDIO, SCL/SPC = SCL, SDA/SDI = SDA, SAO/SDO sets the address (GND or VDDIO). There is no reset pin.",
+      "cap_on": [
+        {
+          "pin": "REGOUT",
+          "min_uF": 0.05,
+          "what": "100 nF capacitor to GND on REGOUT"
+        }
+      ],
+      "connected": [
+        "FSYNC",
+        "SAO*"
+      ]
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*SCK*",
+          "*SPI*",
+          "*SCLK*"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "SPI*_SCK"
+        ],
+        "SDA/SDI": [
+          "SPI*_MOSI"
+        ],
+        "SAO*": [
+          "SPI*_MISO"
+        ]
+      }
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*I2C*",
+          "*_SCL"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "I2C*_SCL"
+        ],
+        "SDA/SDI": [
+          "I2C*_SDA"
+        ]
+      }
+    }
+  ],
+  "ICM-20948": [
+    {
+      "notes": "ICM-20602: REGOUT needs 100 nF to GND; FSYNC to GND when unused. SPI mode: SCL/SPC = SCK, SDA/SDI = MOSI, SAO/SDO = MISO, CS on a GPIO. I2C mode: CS to VDDIO, SCL/SPC = SCL, SDA/SDI = SDA, SAO/SDO sets the address (GND or VDDIO). There is no reset pin.",
+      "cap_on": [
+        {
+          "pin": "REGOUT",
+          "min_uF": 0.05,
+          "what": "100 nF capacitor to GND on REGOUT"
+        }
+      ],
+      "connected": [
+        "FSYNC",
+        "SAO*"
+      ]
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*SCK*",
+          "*SPI*",
+          "*SCLK*"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "SPI*_SCK"
+        ],
+        "SDA/SDI": [
+          "SPI*_MOSI"
+        ],
+        "SAO*": [
+          "SPI*_MISO"
+        ]
+      }
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*I2C*",
+          "*_SCL"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "I2C*_SCL"
+        ],
+        "SDA/SDI": [
+          "I2C*_SDA"
+        ]
+      }
+    }
+  ],
+  "MPU-6000": [
+    {
+      "notes": "ICM-20602: REGOUT needs 100 nF to GND; FSYNC to GND when unused. SPI mode: SCL/SPC = SCK, SDA/SDI = MOSI, SAO/SDO = MISO, CS on a GPIO. I2C mode: CS to VDDIO, SCL/SPC = SCL, SDA/SDI = SDA, SAO/SDO sets the address (GND or VDDIO). There is no reset pin.",
+      "cap_on": [
+        {
+          "pin": "REGOUT",
+          "min_uF": 0.05,
+          "what": "100 nF capacitor to GND on REGOUT"
+        }
+      ],
+      "connected": [
+        "FSYNC",
+        "SAO*"
+      ]
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*SCK*",
+          "*SPI*",
+          "*SCLK*"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "SPI*_SCK"
+        ],
+        "SDA/SDI": [
+          "SPI*_MOSI"
+        ],
+        "SAO*": [
+          "SPI*_MISO"
+        ]
+      }
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*I2C*",
+          "*_SCL"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "I2C*_SCL"
+        ],
+        "SDA/SDI": [
+          "I2C*_SDA"
+        ]
+      }
+    }
+  ],
+  "MPU-6500": [
+    {
+      "notes": "ICM-20602: REGOUT needs 100 nF to GND; FSYNC to GND when unused. SPI mode: SCL/SPC = SCK, SDA/SDI = MOSI, SAO/SDO = MISO, CS on a GPIO. I2C mode: CS to VDDIO, SCL/SPC = SCL, SDA/SDI = SDA, SAO/SDO sets the address (GND or VDDIO). There is no reset pin.",
+      "cap_on": [
+        {
+          "pin": "REGOUT",
+          "min_uF": 0.05,
+          "what": "100 nF capacitor to GND on REGOUT"
+        }
+      ],
+      "connected": [
+        "FSYNC",
+        "SAO*"
+      ]
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*SCK*",
+          "*SPI*",
+          "*SCLK*"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "SPI*_SCK"
+        ],
+        "SDA/SDI": [
+          "SPI*_MOSI"
+        ],
+        "SAO*": [
+          "SPI*_MISO"
+        ]
+      }
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*I2C*",
+          "*_SCL"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "I2C*_SCL"
+        ],
+        "SDA/SDI": [
+          "I2C*_SDA"
+        ]
+      }
+    }
+  ],
+  "MPU-9250": [
+    {
+      "notes": "ICM-20602: REGOUT needs 100 nF to GND; FSYNC to GND when unused. SPI mode: SCL/SPC = SCK, SDA/SDI = MOSI, SAO/SDO = MISO, CS on a GPIO. I2C mode: CS to VDDIO, SCL/SPC = SCL, SDA/SDI = SDA, SAO/SDO sets the address (GND or VDDIO). There is no reset pin.",
+      "cap_on": [
+        {
+          "pin": "REGOUT",
+          "min_uF": 0.05,
+          "what": "100 nF capacitor to GND on REGOUT"
+        }
+      ],
+      "connected": [
+        "FSYNC",
+        "SAO*"
+      ]
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*SCK*",
+          "*SPI*",
+          "*SCLK*"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "SPI*_SCK"
+        ],
+        "SDA/SDI": [
+          "SPI*_MOSI"
+        ],
+        "SAO*": [
+          "SPI*_MISO"
+        ]
+      }
+    },
+    {
+      "when": {
+        "SCL/SPC": [
+          "*I2C*",
+          "*_SCL"
+        ]
+      },
+      "mcu_function": {
+        "SCL/SPC": [
+          "I2C*_SCL"
+        ],
+        "SDA/SDI": [
+          "I2C*_SDA"
+        ]
+      }
+    }
+  ],
+  "W25Q*": {
+    "notes": "W25Q flash: on QUADSPI, CLK = QUADSPI_CLK, /CS = BK1_NCS, IO0-IO3 = BK1_IO0-IO3. It has no interrupt pin.",
+    "mcu_function": {
+      "CLK": [
+        "QUADSPI_CLK",
+        "OCTOSPI*_CLK",
+        "SPI*_SCK"
+      ]
+    }
+  },
+  "Micro_SD_Card_Det*": {
+    "notes": "microSD: CMD and DAT0-DAT3 pulled up (10k-100k) to 3V3, CLK straight to the MCU. The card-detect switch is DET_A/DET_B: one side to GND, the other to an MCU pin (with a pull-up). There is no write-protect."
+  },
+  "Micro_SD_Card*": {
+    "notes": "microSD: CMD and DAT0-DAT3 pulled up (10k-100k) to 3V3, CLK straight to the MCU. The card-detect switch is DET_A/DET_B: one side to GND, the other to an MCU GPIO with a pull-up (net e.g. SD_CD). There is no write-protect pin on microSD - never plan or wire an SD_WP net.",
+    "one_on": [
+      {
+        "pins": [
+          "DET_A",
+          "DET_B",
+          "DET"
+        ],
+        "nets": [
+          "GND*"
+        ],
+        "what": "one side of the card-detect switch (DET_A or DET_B) must go to GND, the other to an MCU GPIO - microSD has no write-protect"
+      }
+    ],
+    "forbid_nets": {
+      "DET*": [
+        "*WP*"
+      ]
+    },
+    "forbid_why": {
+      "DET*": "microSD has no write-protect; this pin is the other side of the card-detect switch and goes to GND"
+    }
+  }
+}

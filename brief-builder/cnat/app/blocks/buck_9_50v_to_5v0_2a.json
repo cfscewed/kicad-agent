@@ -1,0 +1,209 @@
+{
+ "title": "Buck converter 9 to 50 V to 5.0 V, 2 A",
+ "summary": "LMR38025 at 400 kHz with 15 uH inductor, enable divider (starts at about 9 V), 0 ohm link for current measurement, test points. Input VIN_PROT, output 5V0. BUCK_EN may be held low by another circuit to switch it off.",
+ "nets": [
+  "VIN_PROT",
+  "5V0",
+  "BUCK_EN"
+ ],
+ "optional": [
+  "BUCK_EN"
+ ],
+ "exact_sizes": false,
+ "rails": {
+  "VIN_PROT": 50.4
+ },
+ "notes": [
+  "ready block \"Buck converter 9 to 50 V to 5.0 V, 2 A\": checked on paper, not built and measured yet."
+ ],
+ "rows": [
+  {
+   "ref": "U201",
+   "value": "LMR38025FSQDRRRQ1",
+   "symbol": "Powell_Auto:LMR38025FSQDRRRQ1",
+   "footprint": "Package_SON:WSON-12-1EP_3x3mm_P0.5mm_EP1.5x2.5mm_ThermalVias",
+   "pins": {
+    "1": "GND",
+    "2": "GND",
+    "3": "BUCK_EN",
+    "5": "VIN_PROT",
+    "6": "VIN_PROT",
+    "7": "RT5",
+    "8": "FB5",
+    "9": "PG5",
+    "10": "BOOT5",
+    "11": "SW5",
+    "12": "SW5",
+    "13": "GND"
+   }
+  },
+  {
+   "ref": "R201",
+   "value": "64.9k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "RT5",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "L201",
+   "value": "15uH XAL6060-153",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_Coilcraft_XAL6060-XXX",
+   "pins": {
+    "1": "SW5",
+    "2": "5V0_OUT"
+   }
+  },
+  {
+   "ref": "R202",
+   "value": "100k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "5V0_OUT",
+    "2": "FB5"
+   }
+  },
+  {
+   "ref": "R203",
+   "value": "24.9k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "FB5",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C201",
+   "value": "100nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "BOOT5",
+    "2": "SW5"
+   }
+  },
+  {
+   "ref": "C202",
+   "value": "4.7uF 100V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1210_3225Metric",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C203",
+   "value": "4.7uF 100V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1210_3225Metric",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C204",
+   "value": "100nF 100V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C205",
+   "value": "22uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1206_3216Metric",
+   "pins": {
+    "1": "5V0_OUT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C206",
+   "value": "22uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1206_3216Metric",
+   "pins": {
+    "1": "5V0_OUT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C207",
+   "value": "22uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1206_3216Metric",
+   "pins": {
+    "1": "5V0_OUT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R204",
+   "value": "100k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "BUCK_EN"
+   }
+  },
+  {
+   "ref": "R205",
+   "value": "16.9k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "BUCK_EN",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R206",
+   "value": "100k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "PG5",
+    "2": "5V0_OUT"
+   }
+  },
+  {
+   "ref": "R207",
+   "value": "0R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_1206_3216Metric",
+   "pins": {
+    "1": "5V0_OUT",
+    "2": "5V0"
+   }
+  },
+  {
+   "ref": "TP201",
+   "value": "5V0",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "5V0"
+   }
+  },
+  {
+   "ref": "TP202",
+   "value": "GND",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "GND"
+   }
+  }
+ ]
+}

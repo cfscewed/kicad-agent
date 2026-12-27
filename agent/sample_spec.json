@@ -1,0 +1,27 @@
+{
+  "name": "sample-regulator",
+  "description": "Test spec: 5 V input, LDO to 3.3 V, MCU with one LED.",
+  "parts": [
+    {"ref": "J1", "value": "5V IN", "symbol": "Connector:Conn_01x02_Pin",
+     "footprint": "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical",
+     "module": "power", "pins": {"1": "VBUS", "2": "GND"}},
+    {"ref": "U1", "value": "AP2112K-3.3", "symbol": "Regulator_Linear:AP2112K-3.3",
+     "footprint": "Package_TO_SOT_SMD:SOT-23-5",
+     "module": "power", "pins": {"1": "VBUS", "2": "GND", "3": "VBUS", "4": "NC", "5": "+3V3"}},
+    {"ref": "C1", "value": "1uF", "symbol": "Device:C",
+     "footprint": "Capacitor_SMD:C_0603_1608Metric",
+     "module": "power", "pins": {"1": "VBUS", "2": "GND"}},
+    {"ref": "C2", "value": "1uF", "symbol": "Device:C",
+     "footprint": "Capacitor_SMD:C_0603_1608Metric",
+     "module": "power", "pins": {"1": "+3V3", "2": "GND"}},
+    {"ref": "U2", "value": "STM32G031K8", "symbol": "MCU_ST_STM32G0:STM32G031K8Tx",
+     "footprint": "Package_QFP:LQFP-32_7x7mm_P0.8mm",
+     "module": "mcu", "pins": {"1": "+3V3", "2": "GND", "3": "PA5", "4": "PA6", "5": "PA7"}},
+    {"ref": "R1", "value": "330R", "symbol": "Device:R",
+     "footprint": "Resistor_SMD:R_0603_1608Metric",
+     "module": "led", "pins": {"1": "PA5", "2": "LED_A"}},
+    {"ref": "D1", "value": "LED", "symbol": "Device:LED",
+     "footprint": "LED_SMD:LED_0603_1608Metric",
+     "module": "led", "pins": {"1": "GND", "2": "LED_A"}}
+  ]
+}

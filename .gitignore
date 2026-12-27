@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+*.bak*
+*.env
+*.cred
+runs/
+failed/
+backups/
+.DS_Store
+
+# datasheet pages
+real_text/
+REAL*.pdf

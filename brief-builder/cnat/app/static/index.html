@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Board brief builder</title>
+<style>
+:root{--bg:#f4f6f4;--panel:#fff;--ink:#17211c;--mut:#5b6a62;--line:#d5ddd8;--acc:#0b6b46;--acc-ink:#fff;--soft:#e4efe9;--warn:#8a5200;--warnbg:#fbf0dc;--bad:#a3261c;--badbg:#fbe7e4;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#101512;--panel:#18201b;--ink:#e6ede9;--mut:#9aaaa1;--line:#2d3a33;--acc:#4cc38a;--acc-ink:#08150e;--soft:#1d2f26;--warn:#f0b95a;--warnbg:#33270f;--bad:#ff9d92;--badbg:#3a1a16;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+#app{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
+aside{border-right:1px solid var(--line);padding:18px 14px;display:flex;flex-direction:column;gap:12px;position:sticky;top:0;height:100vh}
+aside h1{font-size:16px;margin:0 6px}#list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.row{display:block;width:100%;text-align:left;background:none;border:0;color:inherit;padding:8px 10px;border-radius:8px;font:inherit;cursor:pointer}
+.row:hover{background:var(--soft)}.row.on{background:var(--soft);font-weight:600}.row small{display:block;color:var(--mut);font-weight:400}
+.row span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stat{font-size:13px;color:var(--mut);padding:0 6px}#stat b{color:var(--bad);font-weight:600}
+main{padding:28px 32px 80px;max-width:1080px;width:100%}h2{font-size:24px;line-height:1.25;margin:0 0 6px;text-wrap:balance}h3{font-size:16px;margin:0 0 8px}
+p{margin:0 0 12px;max-width:72ch}.mut{color:var(--mut)}section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:16px 0}
+.b{display:inline-block;text-decoration:none;font:inherit;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.b:hover{border-color:var(--acc)}.b.p{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}.b.s{padding:4px 10px;font-size:13px}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+textarea,input[type=text],select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;width:100%}
+textarea{resize:vertical}label{display:block;font-weight:600;margin-bottom:4px}label.c{display:flex;gap:8px;font-weight:400;align-items:center}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:14px 0}
+.steps{display:flex;gap:6px;margin:14px 0 8px;padding:0;list-style:none}.steps li{flex:1;border-top:4px solid var(--line);padding-top:6px;font-size:13px;color:var(--mut)}
+.steps .d{border-color:var(--acc);color:var(--ink)}.steps .n{border-color:var(--acc);color:var(--ink);font-weight:600}.steps .n::after{content:" …"}
+.ban{border-radius:10px;padding:12px 16px;margin:14px 0;background:var(--soft)}.ban.w{background:var(--warnbg)}.ban.w b{color:var(--warn)}.ban.e{background:var(--badbg)}.ban.e b{color:var(--bad)}.ban p{margin:2px 0 0}
+.ban ul{margin:8px 0 0;padding-left:20px}.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-top:20px;overflow-x:auto}
+.tabs button{font:inherit;background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);padding:8px 12px;cursor:pointer;white-space:nowrap}.tabs button.on{color:var(--ink);border-color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}td:first-child{white-space:nowrap}td.m:first-child{overflow-wrap:normal}table{border-collapse:collapse;width:100%;font-size:14px}th{text-align:left;color:var(--mut);font-weight:600;white-space:nowrap}th,td{padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+code,.m{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}#md{font-family:var(--mono);font-size:13px;height:62vh;white-space:pre;overflow:auto}
+.line{display:flex;gap:8px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}.line code{flex:1}
+.q{margin-bottom:16px}.q small{color:var(--mut);display:block;margin-bottom:5px}.hits{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:6px}.hits .row{border-radius:0;font-size:13px;padding:6px 10px}
+.tag{display:inline-block;font-size:12px;border-radius:6px;background:var(--soft);padding:1px 7px;margin-left:6px;font-weight:600}.tag.w{background:var(--warnbg);color:var(--warn)}
+.mod{border-top:1px solid var(--line);padding:14px 0}.mod:first-of-type{border-top:0;padding-top:0}.mod h3{margin-bottom:4px}.mod p{margin-bottom:6px}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:8px;max-width:90vw}#toast:empty{display:none}
+@media(max-width:760px){#app{display:block}aside{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}#list{max-height:170px}main{padding:18px 16px 60px}.steps li{font-size:11px}}
+</style></head><body><div id="app"><aside><h1>Board brief builder</h1><button class="b p" id="new">New board</button><div id="list"></div><button class="row" id="blk">Ready blocks</button><div id="stat"></div></aside><main id="main"></main></div><div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s),main=$('#main');let cur=null,job=null,tab='mods',seen='',drafts={};
+function h(t,a,...k){const e=document.createElement(t);for(const[n,v]of Object.entries(a||{})){if(n.startsWith('on'))e.addEventListener(n.slice(2),v);else if(n=='class')e.className=v;else if(v===true)e.setAttribute(n,'');else if(v!==false&&v!=null)n in e&&n!='list'?e[n]=v:e.setAttribute(n,v)}
+for(const c of k.flat(9))if(c!=null&&c!==false)e.append(c.nodeType?c:String(c));return e}
+let tt;function toast(m){$('#toast').textContent=m;clearTimeout(tt);tt=setTimeout(()=>$('#toast').textContent='',5000)}
+async function api(p,b){const r=await fetch('/api/'+p,b===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json().catch(()=>({error:'no answer from the program'}));if(!r.ok)throw Error(j.error||r.status);return j}
+async function act(f,btn){if(btn)btn.disabled=true;try{return await f()}catch(e){toast(e.message)}finally{if(btn)btn.disabled=false}}
+const B=(t,f,c='')=>h('button',{class:'b '+c,type:'button',onclick:e=>act(()=>f(e),e.currentTarget)},t);
+function copy(t){if(navigator.clipboard&&isSecureContext)navigator.clipboard.writeText(t);else{const a=h('textarea',{value:t});document.body.append(a);a.select();document.execCommand('copy');a.remove()}toast('Copied')}
+const go=id=>{location.hash=id};
+const WORD={queued:'waiting its turn',running:'working',waiting:'needs you',stopped:'stopped',error:'stopped with an error'};
+const word=j=>j.state=='done'?(j.open?`${j.open} open point${j.open>1?'s':''}`:'ready'):WORD[j.state];
+async function side(){let L;try{L=await api('jobs')}catch(e){$('#list').textContent='The program does not answer.';return}
+ $('#list').replaceChildren(...L.map(j=>h('button',{class:'row'+(j.id==cur?' on':''),onclick:()=>go(j.id)},h('span',{},j.title||'New board'),h('small',{},word(j)))))}
+async function stat(){try{const s=await api('status');const x=[];if(s.model!='ok')x.push(h('b',{},s.model=='key refused'?'The model server refuses the key: run the installer again.':'The model on LLM-Machine does not answer.'),' ');if(s.parts!='ok')x.push(h('b',{},'The parts server does not answer.'),' ');if(!s.agent)x.push(h('b',{},'No copy of the KiCad agent: run the installer again.'),' ');
+ if(!x.length)x.push('Model and parts server are up.');x.push(h('div',{},s.agent?'Checks from the agent copied '+s.agent:''));$('#stat').replaceChildren(...x)}catch(e){}}
+
+function viewNew(){const files=[],fl=h('div',{class:'mut'}),ta=h('textarea',{rows:9,id:'pr',value:drafts.pr||'',oninput:e=>drafts.pr=e.target.value,placeholder:'Example: Battery-powered soil sensor. ESP32-C3, one 18650 cell with USB-C charging, two capacitive probes on 3-pin screw terminals, SHT41 for air temperature, status LED. 60 x 40 mm, 2 layers.'}),
+ size=h('select',{id:'sz'},['0603','0402','0805'].map(x=>h('option',{value:x},x+(x=='0603'?' (default)':'')))),holes=h('select',{id:'ho'},[['4 x M3','4 x M3'],['4 x M2.5','4 x M2.5'],['4 x M2','4 x M2'],['2 x M3','2 x M3'],['','None, or see the request']].map(([v,t])=>h('option',{value:v},t))),auto=h('input',{type:'checkbox'});
+ const pick=h('input',{type:'file',multiple:true,accept:'.md,.txt,.csv,.json',hidden:true,onchange:async e=>{for(const f of e.target.files)files.push({name:f.name,text:await f.text()});fl.textContent=files.map(f=>f.name).join(', ')}}),
+ imp=h('input',{type:'file',accept:'.md,.txt',hidden:true,onchange:async e=>{const f=e.target.files[0];if(f)act(async()=>go((await api('check',{md:await f.text(),name:f.name})).id))}});
+ main.replaceChildren(h('h2',{},'Describe the board'),h('p',{class:'mut'},'Write it as you would tell a colleague. Exact part numbers, voltages, currents, connectors and pin wishes are kept as you give them; whatever is missing is asked or decided and listed.'),
+ h('section',{},h('label',{htmlFor:'pr'},'What should it do?'),ta,h('div',{class:'opts'},h('div',{},h('label',{htmlFor:'sz'},'Resistor and capacitor size'),size),h('div',{},h('label',{htmlFor:'ho'},'Mounting holes'),holes)),h('label',{class:'c'},auto,'Skip the questions and use the suggested answers'),
+ h('div',{class:'acts',style:'margin-top:16px'},B('Start',async()=>{const r=await api('new',{prompt:ta.value,files,opts:{size:size.value,holes:holes.value,auto:auto.checked}});drafts.pr='';go(r.id)},'p'),B('Attach text files',()=>pick.click()),pick,fl)),
+ h('section',{},h('h3',{},'Already have an .md file?'),h('p',{class:'mut'},'Run the same checks on it before you spend a night on it.'),B('Check an .md file',()=>imp.click()),imp))}
+
+async function viewBlocks(){const L=await api('blocks');main.replaceChildren(h('h2',{},'Ready blocks'),h('p',{class:'mut'},'Circuits with fixed connections. When one does the whole job of a module, it is used as it is, so the model cannot get its wiring wrong. The built-in ones come from the dual LR2021 board: checked on paper, not built and measured yet.'),
+ h('section',{},L.map(b=>h('div',{class:'mod'},h('h3',{},b.title,b.own&&h('span',{class:'tag'},'yours')),h('p',{},b.summary),h('p',{class:'mut'},b.parts+' parts. Nets: ',h('code',{},b.nets.join(', '))),b.own&&sure('Delete block',async()=>{await api('block-delete',{id:b.id});viewBlocks()})))))}
+function sure(t,f){const b=h('button',{class:'b s',type:'button',onclick:()=>{if(b.dataset.x)act(f,b);else{b.dataset.x=1;b.textContent='Press again to delete';setTimeout(()=>{delete b.dataset.x;b.textContent=t},4000)}}},t);return b}
+
+function finder(kind,start,onpick){const q=h('input',{type:'text',value:start,'aria-label':'Search '+kind+'s'}),out=h('div',{class:'hits',hidden:true});const run=async()=>{out.hidden=false;out.textContent='Searching…';const r=await api('search',{query:q.value,kind});out.replaceChildren(...(r.parts.length?r.parts.map(p=>h('button',{class:'row',type:'button',onclick:()=>{onpick(p);out.hidden=true}},h('code',{},p.id),' ',p.desc)):[h('div',{class:'row'},'Nothing found. Try fewer or other words.')]))};
+ q.addEventListener('keydown',e=>{if(e.key=='Enter')act(run)});return h('div',{},h('div',{class:'acts',style:'flex-wrap:nowrap'},q,B('Search',run)),out)}
+function partEdit(name,p,set){const v={symbol:p.symbol,footprint:p.footprint};const s=h('code',{}),f=h('code',{});const show=()=>{s.textContent=v.symbol||'none';f.textContent=v.footprint||'none'};show();
+ const upd=()=>{show();if(v.symbol&&v.footprint)set[name]={...v};else delete set[name]};return h('div',{class:'mod'},h('h3',{},name),p.role&&h('p',{class:'mut'},p.role),h('div',{class:'opts'},h('div',{},h('label',{},'Symbol: ',s),finder('symbol',name,x=>{v.symbol=x.id;if(x.footprint)v.footprint=x.footprint;upd()})),h('div',{},h('label',{},'Footprint: ',f),finder('footprint',(p.footprint||name).split(':').pop(),x=>{v.footprint=x.id;upd()}))))}
+
+const ST=[['ask','Questions'],['plan','Plan'],['parts','Parts'],['wire','Wiring and checks'],['done','Finished']];
+function steps(j){const s=j.stage=='answers'?'ask':j.stage,k=ST.findIndex(x=>x[0]==s);return h('ol',{class:'steps'},ST.map(([,t],i)=>h('li',{class:j.state=='done'||i<k?'d':i==k?'n':''},t)))}
+async function viewJob(){let j;try{j=await api('job/'+cur)}catch(e){main.replaceChildren(h('h2',{},'This board is gone'));return}
+ const key=JSON.stringify([j.id,j.changed,j.state]);if(key==seen)return;const same=job&&job.id==j.id&&job.state==j.state;job=j;seen=key;
+ const busy=j.state=='running'||j.state=='queued';if(same&&busy&&$('#now')){$('#now').replaceChildren(...now(j));$('.steps').replaceWith(steps(j));return}
+ const k=[h('h2',{},j.title||'New board')];if(j.summary)k.push(h('p',{class:'mut'},j.summary));if(j.stage!='check'&&!j.imported)k.push(steps(j));
+ if(busy)k.push(h('section',{},h('div',{id:'now','aria-live':'polite'},now(j)),h('p',{class:'mut'},'You can close this page; the work goes on. While the KiCad agent is running a board, both share the model and this takes longer.'),B('Stop',async()=>{await api(`job/${j.id}/stop`,{});toast('Stops after the step it is on')})));
+ if(j.state=='error'||j.state=='stopped')k.push(h('div',{class:'ban '+(j.state=='error'?'e':'w')},h('b',{},j.state=='error'?'It stopped with an error':'Stopped'),h('p',{},j.error||'Finished steps are kept.'),h('div',{class:'acts',style:'margin-top:10px'},B('Continue from here',()=>post('resume'),'p'))));
+ if(j.state=='waiting'&&j.stage=='answers')k.push(ask(j));if(j.state=='waiting'&&j.stage=='parts')k.push(missing(j));
+ if(j.state=='done')k.push(...done(j));
+ k.push(h('div',{class:'acts',style:'margin-top:24px'},!j.imported&&h('a',{href:`/api/job/${j.id}/log`,class:'mut'},'Download the work log'),!busy&&sure('Delete board',async()=>{await api(`job/${j.id}/delete`,{});go('')})));main.replaceChildren(...k)}
+const now=j=>[h('h3',{},j.step||'Working'),h('p',{class:'mut'},j.detail||'')];
+async function post(what,b={}){await api(`job/${cur}/${what}`,b);seen='';await viewJob();side()}
+function ask(j){const inp=j.questions.map(q=>h('input',{type:'text',value:q.answer||'',placeholder:q.default}));return h('section',{},h('h3',{},'A few things the request leaves open'),h('p',{class:'mut'},'Leave a field empty to use the suggestion shown in it.'),j.questions.map((q,i)=>h('div',{class:'q'},h('label',{},q.question),h('small',{},q.why),inp[i])),B('Make the brief',()=>post('answers',{answers:inp.map(i=>i.value)}),'p'))}
+function missing(j){const set={};return h('section',{},h('h3',{},j.missing.length==1?'One part was not found in the libraries':j.missing.length+' parts were not found in the libraries'),h('p',{class:'mut'},'Pick the symbol and footprint to use. A part left as it is stays in the brief by name, and the KiCad agent designs its whole module itself.'),j.missing.map(n=>partEdit(n,j.parts[n],set)),B('Go on',()=>post('parts',{set}),'p'))}
+function runLine(j){const m=(j.md||'').match(/Board (\S+ x \S+) mm, (\d) layers/);return 'Design this board in KiCad'+(m?`: ${m[2]} layers, ${m[1]} mm.`:'.')}
+function done(j){const o=j.open||[],left=j.left||[],k=[];const ok=!o.length&&!left.length;
+ k.push(h('div',{class:'ban'+(ok?'':' w')},h('b',{},ok?'Ready for the KiCad agent':o.length?`${o.length} open point${o.length>1?'s':''} before this is ready`:'Usable, but not all of it is fixed'),h('p',{},`${j.count||0} parts with exact connections. `+(ok?'All of the agent’s own checks pass. They catch wrong pins, hanging nets, missing parts and ratings; they do not prove that the circuit does what you want, so look over the connections before you order boards.':'')),
+ left.length?h('p',{},'The agent designs these modules itself: '+left.join(', ')+'.'):null,o.length?h('ul',{},o.slice(0,30).map(x=>h('li',{},x.module&&h('b',{},x.module+': '),x.text))):null));
+ k.push(h('section',{},h('div',{class:'acts',style:'margin-bottom:12px'},h('a',{href:`/api/job/${j.id}/md`,download:true,class:'b p'},'Download the .md'),B('Copy the text',()=>copy(j.md))),h('p',{class:'mut'},'Attach the file on the dashboard and send this line with it:'),h('div',{class:'line'},h('code',{},runLine(j)),B('Copy',()=>copy(runLine(j)),'s'))));
+ if(!j.plan&&tab!='md')tab='md';
+ const T=[j.plan&&['mods','Modules'],j.plan&&['parts','Parts'],['md','The .md file'],j.plan&&['why','Decisions']].filter(Boolean);
+ k.push(h('div',{class:'tabs',role:'tablist'},T.map(([i,t])=>h('button',{role:'tab','aria-selected':String(tab==i),class:tab==i?'on':'',onclick:()=>{tab=i;seen='';viewJob()}},t))));
+ k.push(h('section',{},{mods:tMods,parts:tParts,md:tMd,why:tWhy}[tab](j)));return k}
+function changeBox(j,mod){const t=h('textarea',{rows:2,'aria-label':'Change','placeholder':mod?`What should change in ${mod}?`:'What should change? Example: add a second I2C connector, make it 80 x 50 mm.'});return h('div',{style:'margin-top:8px'},t,h('div',{class:'acts',style:'margin-top:6px'},B(mod?'Change this module':'Change the board',()=>post('change',{module:mod,text:t.value}),'p s')))}
+function tMods(j){return[h('div',{class:'mod'},h('h3',{},'Change something'),changeBox(j,'')),...j.plan.modules.map(m=>{const w=(j.wired||{})[m.name]||{},R=w.rows||[],det=h('details',{},h('summary',{},R.length+' parts'),h('div',{class:'scroll'},h('table',{},h('tr',{},['Ref','Value','Connections','Job'].map(x=>h('th',{},x))),R.map(q=>h('tr',{},h('td',{class:'m'},q.ref),h('td',{},q.value),h('td',{class:'m'},Object.entries(q.pins).map(([p,n])=>((q.names||{})[p]||p)+' = '+n).join(', ')),h('td',{},q.why||''))))));
+ const extra=h('div',{});return h('div',{class:'mod'},h('h3',{},m.name,m.copy_of&&h('span',{class:'tag'},'copy of '+m.copy_of),w.block&&h('span',{class:'tag'},'ready block'),!m.copy_of&&!R.length&&h('span',{class:'tag w'},'left to the agent')),h('p',{},m.contents),(w.remarks||[]).map(x=>h('p',{class:'mut'},'Note: '+x)),R.length?det:null,
+ !m.copy_of&&h('div',{class:'acts',style:'margin-top:8px'},B('Change',()=>extra.replaceChildren(changeBox(j,m.name)),'s'),R.length&&!w.block&&B('Save as ready block',()=>{const t=h('input',{type:'text',placeholder:'Title, for example: Buck converter 24 V to 5 V, 3 A'}),s=h('textarea',{rows:2,value:m.contents});extra.replaceChildren(h('div',{style:'margin-top:8px'},h('p',{class:'mut'},'Best done after the circuit has worked on a real board.'),t,h('div',{style:'height:6px'}),s,h('div',{class:'acts',style:'margin-top:6px'},B('Save block',async()=>{await api(`job/${j.id}/block`,{module:m.name,title:t.value,summary:s.value});extra.replaceChildren();toast('Saved')},'p s'))))},'s')),extra)})]}
+function tParts(j){const set={},E=Object.entries(j.parts||{});if(!E.length)return h('p',{class:'mut'},'All parts come from ready blocks.');return[h('p',{class:'mut'},'Symbols and footprints from your libraries. Changing one wires its module again.'),E.map(([n,p])=>{const d=h('div',{class:'mod'},h('h3',{},n),h('p',{},h('code',{},p.symbol||'no symbol'),' ',h('code',{},p.footprint||'no footprint')),B('Change',()=>d.replaceWith(partEdit(n,p,set)),'s'));return d}),B('Use the changed parts',()=>{if(!Object.keys(set).length)throw Error('no part was changed');return post('parts',{set})},'p')]}
+function tMd(j){const t=h('textarea',{id:'md',spellcheck:'false',value:j.md,'aria-label':'The .md file'});return[h('p',{class:'mut'},'Edit it here if you like. Edits in the Connections table are kept when you change a module later; edits elsewhere are written again.'),t,h('div',{class:'acts',style:'margin-top:10px'},B('Save and check again',()=>post('edit',{md:t.value}),'p'))]}
+function tWhy(j){const L=(t,a)=>a&&a.length?[h('h3',{},t),h('ul',{},a.map(x=>h('li',{},x)))]:[];return[L('Decided without being asked',j.plan.assumptions),L('Check before ordering boards',j.plan.confirm),L('Your answers',(j.questions||[]).map(q=>q.question+' '+(q.answer||q.default))),L('Later changes',(j.changes||[]).map(c=>(c.module||'Board')+': '+c.text)),h('h3',{},'The request'),h('p',{style:'white-space:pre-wrap'},j.prompt)]}
+function route(){cur=location.hash.slice(1)||null;seen='';job=null;tab='mods';if(!cur)viewNew();else if(cur=='blocks')act(viewBlocks);else viewJob();side()}
+$('#new').onclick=()=>cur?go(''):viewNew();$('#blk').onclick=()=>go('blocks');addEventListener('hashchange',route);route();stat();
+setInterval(()=>{if(cur&&cur!='blocks'&&job&&(job.state=='running'||job.state=='queued'))viewJob();side()},2500);setInterval(stat,60000);
+</script></body></html>

@@ -1,0 +1,140 @@
+{
+ "title": "Buck converter 5 to 13 V to 3.3 V, 1 A",
+ "summary": "LMR51610 with 8.2 uH inductor, always on, 0 ohm link for current measurement, test points. Input VSYS, output 3V3.",
+ "nets": [
+  "VSYS",
+  "3V3"
+ ],
+ "optional": [],
+ "exact_sizes": false,
+ "rails": {
+  "VSYS": 13
+ },
+ "notes": [
+  "ready block \"Buck converter 5 to 13 V to 3.3 V, 1 A\": checked on paper, not built and measured yet."
+ ],
+ "rows": [
+  {
+   "ref": "U401",
+   "value": "LMR51610YDBVR",
+   "symbol": "Powell_Auto:LMR51610YDBVR",
+   "footprint": "Package_TO_SOT_SMD:SOT-23-6",
+   "pins": {
+    "1": "B0_CB",
+    "2": "GND",
+    "3": "B0_FB",
+    "4": "B0_EN",
+    "5": "VSYS",
+    "6": "B0_SW"
+   }
+  },
+  {
+   "ref": "L401",
+   "value": "8.2uH",
+   "symbol": "Device:L",
+   "footprint": "Inductor_SMD:L_Bourns-SRN6028",
+   "pins": {
+    "1": "B0_SW",
+    "2": "3V3_OUT"
+   }
+  },
+  {
+   "ref": "C401",
+   "value": "2.2uF 25V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "VSYS",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C402",
+   "value": "100nF 25V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "VSYS",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C403",
+   "value": "22uF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1206_3216Metric",
+   "pins": {
+    "1": "3V3_OUT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C404",
+   "value": "100nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "B0_CB",
+    "2": "B0_SW"
+   }
+  },
+  {
+   "ref": "R401",
+   "value": "100k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "VSYS",
+    "2": "B0_EN"
+   }
+  },
+  {
+   "ref": "R402",
+   "value": "69.8k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "3V3_OUT",
+    "2": "B0_FB"
+   }
+  },
+  {
+   "ref": "R403",
+   "value": "22.1k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "B0_FB",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R404",
+   "value": "0R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_1206_3216Metric",
+   "pins": {
+    "1": "3V3_OUT",
+    "2": "3V3"
+   }
+  },
+  {
+   "ref": "TP401",
+   "value": "3V3",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "3V3"
+   }
+  },
+  {
+   "ref": "TP402",
+   "value": "GND",
+   "symbol": "Connector:TestPoint",
+   "footprint": "TestPoint:TestPoint_Pad_D1.0mm",
+   "pins": {
+    "1": "GND"
+   }
+  }
+ ]
+}

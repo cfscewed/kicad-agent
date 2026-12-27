@@ -1,0 +1,14 @@
+# My layout rules
+- Chips and connectors never go on the second side.
+- Decoupling and ancillary small parts (0603, 0805 and smaller) go on the second side (RF, crystal and converter parts stay beside their chip).
+- Every connected pin of every IC is fanned out with its own short straight track.
+- No 45 degree track directly out of an IC pin, no jogs and no dips.
+- Crystals and oscillators are placed first, right at the clock pins of their chip (under 3 mm). Everything else goes round them.
+- Parts of one net stand close together and in line; turn a capacitor so its signal pad faces the net.
+- Vias go close to the IC pin, never under a part.
+- Converter inductors are turned so the switch pad faces the chip.
+- Power parts stand in the order the current flows, and power connections are pours, not thin tracks.
+- No U-turns at chip pins and no tracks close past the pins. No jagged tracks.
+- Pin headers and jumpers stand at the board edge.
+- Repeated circuits (two radios) get the same compact layout.
+- Fiducials ALWAYS on top and bottom, three per side in an L shape, seen from that side.

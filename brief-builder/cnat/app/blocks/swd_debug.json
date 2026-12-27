@@ -1,0 +1,49 @@
+{
+ "title": "SWD debug connectors",
+ "summary": "10-pin 1.27 mm Cortex header and a Tag-Connect TC2030-NL footprint on 3V3, SWDIO, SWCLK, SWO and NRST.",
+ "nets": [
+  "3V3",
+  "SWDIO",
+  "SWCLK",
+  "SWO",
+  "NRST"
+ ],
+ "optional": [],
+ "exact_sizes": false,
+ "rails": {},
+ "notes": [
+  "ready block \"SWD debug connectors\": checked on paper, not built and measured yet."
+ ],
+ "rows": [
+  {
+   "ref": "J704",
+   "value": "SWD",
+   "symbol": "Connector:Conn_ARM_JTAG_SWD_10",
+   "footprint": "Connector_PinHeader_1.27mm:PinHeader_2x05_P1.27mm_Vertical_SMD",
+   "pins": {
+    "1": "3V3",
+    "2": "SWDIO",
+    "3": "GND",
+    "4": "SWCLK",
+    "5": "GND",
+    "6": "SWO",
+    "9": "GND",
+    "10": "NRST"
+   }
+  },
+  {
+   "ref": "J705",
+   "value": "TC2030",
+   "symbol": "Connector:Conn_ARM_SWD_TagConnect_TC2030-NL",
+   "footprint": "Connector:Tag-Connect_TC2030-IDC-NL_2x03_P1.27mm_Vertical",
+   "pins": {
+    "1": "3V3",
+    "2": "SWDIO",
+    "3": "NRST",
+    "4": "SWCLK",
+    "5": "GND",
+    "6": "SWO"
+   }
+  }
+ ]
+}

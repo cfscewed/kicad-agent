@@ -1,0 +1,330 @@
+{
+ "title": "Battery input 9 to 50 V with protection",
+ "summary": "XT30 connector, 3 A fuse, TVS, LTC4364 hot-swap with ideal diode and 2.5 A current limit, 47 uF bulk capacitor. VIN_PROT is the protected output (9 to 50.4 V). BUCK_EN enables a converter once the input is good. VBAT_SENSE (50.4 V reads 2.65 V) and IIN_SENSE (1 V per amp) go to ADC pins. Needs 3V3 for the current amplifier.",
+ "nets": [
+  "VIN_PROT",
+  "BUCK_EN",
+  "VBAT_SENSE",
+  "IIN_SENSE",
+  "3V3"
+ ],
+ "optional": [
+  "BUCK_EN",
+  "VBAT_SENSE",
+  "IIN_SENSE"
+ ],
+ "exact_sizes": false,
+ "rails": {
+  "VBAT_IN": 50.4,
+  "VBAT_FUSED": 50.4,
+  "VIN_PROT": 50.4
+ },
+ "notes": [
+  "ready block \"Battery input 9 to 50 V with protection\": checked on paper, not built and measured yet.",
+  "the fuse blowing through the TVS is what protects against a reversed battery."
+ ],
+ "rows": [
+  {
+   "ref": "J101",
+   "value": "XT30",
+   "symbol": "Connector_Generic:Conn_01x02",
+   "footprint": "Connector_AMASS:AMASS_XT30U-F_1x02_P5.0mm_Vertical",
+   "pins": {
+    "1": "VBAT_IN",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "F101",
+   "value": "0451003.MRL 3A 125V",
+   "symbol": "Device:Fuse",
+   "footprint": "Fuse:Fuse_Littelfuse-NANO2-451_453",
+   "pins": {
+    "1": "VBAT_IN",
+    "2": "VBAT_FUSED"
+   }
+  },
+  {
+   "ref": "D101",
+   "value": "SMAJ51A",
+   "symbol": "Diode:SMAJ51A",
+   "footprint": "Diode_SMD:D_SMA",
+   "pins": {
+    "1": "VBAT_FUSED",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "U101",
+   "value": "LTC4364-2",
+   "symbol": "Power_Management:LTC4364CMS",
+   "footprint": "Package_SO:MSOP-16_3x4.039mm_P0.5mm",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "SENSE_NODE",
+    "4": "DGATE",
+    "5": "HS_SOURCE",
+    "6": "HGATE",
+    "8": "VCC_HS",
+    "10": "UV_DIV",
+    "11": "GND",
+    "12": "GND",
+    "14": "BUCK_EN",
+    "15": "TMR",
+    "16": "HS_FB"
+   }
+  },
+  {
+   "ref": "Q101",
+   "value": "CSD19534Q5A",
+   "symbol": "Transistor_FET:CSD19534Q5A",
+   "footprint": "Package_TO_SOT_SMD:TDSON-8-1",
+   "pins": {
+    "1": "HS_SOURCE",
+    "2": "HS_SOURCE",
+    "3": "HS_SOURCE",
+    "4": "HGATE",
+    "5": "VBAT_FUSED"
+   }
+  },
+  {
+   "ref": "Q102",
+   "value": "CSD19534Q5A",
+   "symbol": "Transistor_FET:CSD19534Q5A",
+   "footprint": "Package_TO_SOT_SMD:TDSON-8-1",
+   "pins": {
+    "1": "HS_SOURCE",
+    "2": "HS_SOURCE",
+    "3": "HS_SOURCE",
+    "4": "DGATE",
+    "5": "SENSE_NODE"
+   }
+  },
+  {
+   "ref": "R101",
+   "value": "20m",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_2512_6332Metric",
+   "pins": {
+    "1": "SENSE_NODE",
+    "2": "VIN_PROT"
+   }
+  },
+  {
+   "ref": "D102",
+   "value": "15V",
+   "symbol": "Device:D_Zener",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "pins": {
+    "1": "HGATE",
+    "2": "HS_SOURCE"
+   }
+  },
+  {
+   "ref": "D103",
+   "value": "15V",
+   "symbol": "Device:D_Zener",
+   "footprint": "Diode_SMD:D_SOD-123",
+   "pins": {
+    "1": "DGATE",
+    "2": "HS_SOURCE"
+   }
+  },
+  {
+   "ref": "R102",
+   "value": "100R",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "HGATE",
+    "2": "HG_RC"
+   }
+  },
+  {
+   "ref": "C101",
+   "value": "47nF 100V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "HG_RC",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R103",
+   "value": "2.2k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "VBAT_FUSED",
+    "2": "VCC_HS"
+   }
+  },
+  {
+   "ref": "C102",
+   "value": "100nF 100V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0805_2012Metric",
+   "pins": {
+    "1": "VCC_HS",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R104",
+   "value": "226k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "HS_FB"
+   }
+  },
+  {
+   "ref": "R105",
+   "value": "4.99k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "HS_FB",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R106",
+   "value": "57.6k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "VBAT_FUSED",
+    "2": "UV_DIV"
+   }
+  },
+  {
+   "ref": "R107",
+   "value": "10k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "UV_DIV",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C103",
+   "value": "47nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "TMR",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C104",
+   "value": "47uF 100V",
+   "symbol": "Device:C_Polarized",
+   "footprint": "Capacitor_SMD:CP_Elec_10x12.5",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C105",
+   "value": "4.7uF 100V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1210_3225Metric",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C106",
+   "value": "4.7uF 100V",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_1210_3225Metric",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "U102",
+   "value": "INA240A2D",
+   "symbol": "Amplifier_Current:INA240A2D",
+   "footprint": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "GND",
+    "3": "GND",
+    "4": "GND",
+    "5": "INA_OUT",
+    "6": "3V3",
+    "7": "GND",
+    "8": "SENSE_NODE"
+   }
+  },
+  {
+   "ref": "C107",
+   "value": "100nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "3V3",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R108",
+   "value": "1k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "INA_OUT",
+    "2": "IIN_SENSE"
+   }
+  },
+  {
+   "ref": "C108",
+   "value": "100nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "IIN_SENSE",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "R109",
+   "value": "180k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "VIN_PROT",
+    "2": "VBAT_SENSE"
+   }
+  },
+  {
+   "ref": "R110",
+   "value": "10k",
+   "symbol": "Device:R",
+   "footprint": "Resistor_SMD:R_0402_1005Metric",
+   "pins": {
+    "1": "VBAT_SENSE",
+    "2": "GND"
+   }
+  },
+  {
+   "ref": "C109",
+   "value": "100nF",
+   "symbol": "Device:C",
+   "footprint": "Capacitor_SMD:C_0402_1005Metric",
+   "pins": {
+    "1": "VBAT_SENSE",
+    "2": "GND"
+   }
+  }
+ ]
+}
