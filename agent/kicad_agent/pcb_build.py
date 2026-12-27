@@ -35,6 +35,8 @@ import pcbnew
 FP_ROOTS = ["/nas-libs", "/opt/kicad-libs/footprints", "/usr/share/kicad/footprints"]
 ORIGIN = (100.0, 50.0)   # mm; where the board's top-left corner sits on the page
 MARGIN = 2.0             # mm between parts and the board edge
+TINY_MM2 = 900.0         # a 6-layer board smaller than this is packed as tight as the assembly allows
+TINY = False
 GAP = 1.5                # mm between parts (minimum)
 GAP_DEFAULT = GAP
 ROUTE_GAP = 2.5          # mm between parts when the board is routed (room for traces and vias)
@@ -2692,6 +2694,8 @@ def _pad_clear(board, x, y, r, net, skip_fp=None, clearance=0.25, keep=(), skip_
 
 
 def _new_via(board, x, y, net, size=0.6, drill=0.3):
+    if FINE[1][1] < 0.3:
+        size, drill = FINE[1]
     v = pcbnew.PCB_VIA(board)
     v.SetPosition(at(x, y))
     v.SetWidth(mm(size))
@@ -2837,13 +2841,17 @@ def add_fiducials(board, occupied, width, height, count=3, bottom=False, first=1
     targets = [(MARGIN + 9, MARGIN + 1.5), (width - MARGIN - 9, height - MARGIN - 1.5), (MARGIN + 9, height - MARGIN - 1.5)]
     if FID_SIDE:
         targets = [(MARGIN + 1.5, MARGIN + 9), (width - MARGIN - 1.5, height - MARGIN - 9), (MARGIN + 1.5, height - MARGIN - 9)]
+    size = "Fiducial_1mm_Mask2mm"
+    if TINY:
+        c, size = MARGIN + 0.7, "Fiducial_0.5mm_Mask1mm"
+        targets = [(c, c), (width - c, height - c), (c, height - c)]
     if bottom:
         targets = [(width - x, y) for x, y in targets]
     for i, anchor in enumerate(targets[:count], first):
-        fp = load_footprint(pretty, "Fiducial_1mm_Mask2mm")
+        fp = load_footprint(pretty, size)
         if fp is None:
             return out
-        fp.SetFPID(pcbnew.LIB_ID("Fiducial", "Fiducial_1mm_Mask2mm"))
+        fp.SetFPID(pcbnew.LIB_ID("Fiducial", size))
         fp.SetReference(f"FID{i}")
         fp.SetValue("Fiducial")
         for txt in (fp.Reference(), fp.Value()):
@@ -3763,11 +3771,12 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
             nc.SetViaDrill(mm(FINE[1][1]))
             ds.m_MinClearance = mm(FINE[2])
             ds.m_TrackMinWidth = mm(FINE[0])
-            ds.m_ViasMinSize = mm(0.45)
-            if FINE[1][0] - FINE[1][1] < 0.2:
+            ds.m_ViasMinSize = mm(min(0.45, FINE[1][0]))
+            ds.m_MinThroughDrill = mm(min(0.3, FINE[1][1]))
+            if FINE[1][0] - FINE[1][1] < 0.2 or FINE[1][1] < 0.3:
                 ds.m_ViasMinAnnularWidth = mm(0.07)
                 ds.m_HoleClearance = mm(0.2)               # KiCad's own 0.25 is stricter than the makers' 0.2 for a via hole to copper
-            ds.m_CopperEdgeClearance = mm(0.5)
+            ds.m_CopperEdgeClearance = mm(0.3 if TINY else 0.5)
     except Exception:
         pass
 
@@ -4072,7 +4081,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
         remember(part["ref"], box(fp))
         add_pads(fp)
 
-    outline(board, width, height, layout.get("corner_radius", CORNER_RADIUS))
+    outline(board, width, height, layout.get("corner_radius", 1.5 if TINY else CORNER_RADIUS))
     BOARD_WH[0], BOARD_WH[1] = width, height
     moved = refs_inside(board, width, height)
     if moved:
@@ -4542,6 +4551,12 @@ def main():
     if layers >= 6:                         # a 6-layer board is chosen for a full board: finer tracks and smaller vias, still standard at JLCPCB
         global FINE
         FINE = (0.127, (0.45, 0.3), 0.124)
+        if width * height < TINY_MM2:       # a tiny board: parts nearly touch, small fiducials in the corners
+            global MARGIN, TINY
+            MARGIN, TINY = 0.8, True
+            FINE = (0.1, (0.4, 0.2), 0.1)       # still inside JLCPCB's 6-layer limits, but small holes can cost extra
+            import pcb_placer
+            pcb_placer.tiny()
     spec = json.load(open(spec_path, encoding="utf-8"))
     os.makedirs(out_dir, exist_ok=True)
     if stage == "check":

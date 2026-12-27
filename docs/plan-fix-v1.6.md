@@ -59,3 +59,6 @@ The agent waits longer for the Pi (2.5 hours plus the routing time), so a slow b
 0.6 mm clear of fiducials.
 On 6 layers the spacing is 0.124 mm instead of 0.127 mm, so a 0.45 mm via fits between two pins of a 0.5 mm pitch chip and its hole still
 keeps the 0.2 mm to a track that JLCPCB asks for.
+v1.6.8: tiny boards. A 6-layer board under 900 mm2 (30 x 30 mm) is packed tighter: 0.4 mm between parts, 0.1 mm tracks, 0.4/0.2 mm vias,
+0.5 mm fiducials in the corners, 1.5 mm corner radius, copper up to 0.3 mm from the edge. Small holes can cost extra, so check the price on
+the order page. Other boards are built as before.

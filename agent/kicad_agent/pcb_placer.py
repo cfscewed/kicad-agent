@@ -21,6 +21,15 @@ FIDUCIAL = 2.0        # the MARGIN of pcb_build.add_fiducials
 STEP = 0.25           # mm, cell size for packing blocks by their shape
 EDGE = 1.0           # mm from courtyards to the board edge
 CELL = 4.0
+TINY = False
+
+
+def tiny():
+    """Small 6-layer boards (under 900 mm2): less room between courtyards, blocks close together, parts up to 0.5 mm from the edge."""
+    global GAP, CLUSTER_GAP, FAN_OUT, EDGE, TINY
+    GAP, CLUSTER_GAP, FAN_OUT, EDGE, TINY = 0.4, 1.2, 2.0, 0.5, True
+
+
 GND = re.compile(r"^(GND|AGND|DGND|PGND|VSS)\w*$", re.I)
 
 
@@ -360,8 +369,9 @@ class Placer:
                 out.append((i, [(ps[k][2], ps[k][3])] if k is not None else [(q[2], q[3]) for q in ps], self.weight[f"~{h}"]))
         return out
 
-    def best_spot(self, ref, placed_pads, grid, centre, inside=None, near=None, gap=GAP):
+    def best_spot(self, ref, placed_pads, grid, centre, inside=None, near=None, gap=None):
         """Cheapest legal (cost, pos) for the part; near = (x, y, radius) limits the search."""
+        gap = GAP if gap is None else gap
         tg = self.targets(ref, placed_pads)
         geo = self.P[ref]["geo"]
         if near:
@@ -1429,7 +1439,10 @@ class Placer:
         if self.tight:                                              # keep the corners of the fiducial L free on both sides
             m = FIDUCIAL
             a, b = (m + 1.5, m + 9) if self.fid_side else (m + 9, m + 1.5)
-            self.keep += [(x - 2, y - 2, x + 2, y + 2) for x in (a, self.W - a) for y in (b, self.H - b)]
+            half = 2.0
+            if TINY:
+                a, b, half = 1.5, 1.5, 0.9
+            self.keep += [(x - half, y - half, x + half, y + half) for x in (a, self.W - a) for y in (b, self.H - b)]
         twin = self.twins()
         cl = self.clusters()
         self.count = len(cl)
