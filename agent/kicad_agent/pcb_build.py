@@ -989,6 +989,29 @@ def _collides(board, track, layer, clearance=0.2):
     return False
 
 
+def fix_thin(board, floor, clearance):   # plan-fix v1.6.10
+    """The router narrows a track to squeeze past a tight spot, also below what the board maker can make. Such pieces get the
+    smallest allowed width back where the clearance stays, and are taken out where it does not (the connection is then drawn
+    again or reported as open). Returns (widened, taken out)."""
+    wide, out = 0, 0
+    for t in _tracks(board):
+        old = t.GetWidth()
+        if old >= mm(floor) - 1000:
+            continue
+        t.SetWidth(mm(floor))
+        if _collides(board, t, t.GetLayer(), clearance - 0.002):
+            _rm(board, t)
+            out += 1
+        else:
+            wide += 1
+    return wide, out
+
+
+def too_thin(board, floor):
+    """Nets with a track narrower than the board maker's limit, for the report."""
+    return sorted({t.GetNetname() for t in _tracks(board) if t.GetWidth() < mm(floor) - 1000})
+
+
 def center_on_pads(board):
     """Acid-trap clean-up: a track that ends on a pad but off its centre is moved to end exactly at the pad
     centre (with any other track ends at the same point), so every trace enters its pad straight at the
@@ -4417,6 +4440,10 @@ def finish(spec, width, height, layers, out_dir):
     BOARD_WH[0], BOARD_WH[1] = width, height
     if routing.get("imported"):
         try:
+            routing["thin_tracks_widened"], routing["thin_tracks_removed"] = fix_thin(board, FINE[0], FINE[2])
+        except Exception as e:
+            routing["thin_error"] = str(e)[:120]
+        try:
             if os.environ.get("PCB_NO_CENTRE") != "1":
                 routing["ends_centred_on_pads"] = center_on_pads(board)
         except Exception as e:
@@ -4611,6 +4638,9 @@ def finish(spec, width, height, layers, out_dir):
         except OSError:
             pass
     checked = drc(path, out_dir)
+    thin = too_thin(check, FINE[0]) if routing.get("imported") else []
+    if thin:
+        state.setdefault("problems", []).append(f"tracks thinner than {FINE[0]:g} mm: " + ", ".join(thin))
     score = layout_check(check, spec, state, width, height, out_dir, True, checked.get("unrouted_connections")) if state.get("kinds") else None
     report = {
         "board": f"{width:g} x {height:g} mm, {layers} layers",

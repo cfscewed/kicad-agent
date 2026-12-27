@@ -73,3 +73,7 @@ Three tables in the .md are followed to the letter. All are optional, and a row 
   gap), 0.15 mm (hole) or 0.2 mm (edge) are refused.
 - "## Track table": | Net | Layer | Width mm | Path |, path = "x,y x,y ...", or Layer "via" and "0.35/0.15". When these tracks leave nothing open,
   the router is skipped. Otherwise it draws the rest.
+
+v1.6.10: the router narrows a track to get past a tight spot, sometimes below the smallest width that can be made. After routing,
+such pieces get the smallest allowed width back, or are taken out and drawn again where there is no room. If one stays, the
+report lists its net under problems.
