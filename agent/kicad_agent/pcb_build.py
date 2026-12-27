@@ -35,8 +35,11 @@ import pcbnew
 FP_ROOTS = ["/nas-libs", "/opt/kicad-libs/footprints", "/usr/share/kicad/footprints"]
 ORIGIN = (100.0, 50.0)   # mm; where the board's top-left corner sits on the page
 MARGIN = 2.0             # mm between parts and the board edge
-TINY_MM2 = 900.0         # a 6-layer board smaller than this is packed as tight as the assembly allows
+TINY_MM = 25.0           # special exemption, never the standard rule: only a 6-layer board of at most 25 x 25 mm gets fine tracks, small holes and tight spacing
 TINY = False
+GIVEN = {}                # ref -> (x, y, rotation, "T" or "B"): the placement table of the brief; these parts stay exactly there
+GIVEN_TRACKS = []         # [net, layer, [width] or [via, hole], [[x, y], ...]]: the track table of the brief
+EXEMPT = {}               # exemptions the brief asks for, for this board only: edge, corner, ...
 GAP = 1.5                # mm between parts (minimum)
 GAP_DEFAULT = GAP
 ROUTE_GAP = 2.5          # mm between parts when the board is routed (room for traces and vias)
@@ -46,6 +49,7 @@ EDGE_SET_BACK = 0.3      # mm from an edge connector's body to the board edge
 PICO_L, PICO_W, PICO_ROWS, PICO_PITCH = 51.0, 21.0, 17.78, 2.54
 PICO_END = (PICO_L - 19 * PICO_PITCH) / 2          # 1.37 mm from the Pico's short edge to pin 1 / 20
 TRACK, POWER_TRACK, CLEARANCE = 0.25, 0.5, 0.2      # mm
+EDGE_COPPER = 0.5         # mm from tracks to the board edge
 
 
 def mm(v):
@@ -297,6 +301,11 @@ def pour_zone(board, net, layer, width, height):
         z.SetThermalReliefSpokeWidth(mm(0.5))
     except Exception:
         pass
+    if EXEMPT.get("under_parts"):         # a tiny board: the planes must reach between vias that stand close together
+        z.SetLocalClearance(mm(0.15))
+        z.SetMinThickness(mm(0.1))
+        z.SetThermalReliefGap(mm(0.15))
+        z.SetThermalReliefSpokeWidth(mm(0.15))
     try:
         z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
     except Exception:
@@ -834,6 +843,35 @@ def dsn_rules(dsn_path, clearance_mm=0.25, bottom_cost=BOTTOM_COST):
     open(dsn_path, "w", encoding="utf-8").write(t)
 
 
+def dsn_vias_in_pads(dsn_path):
+    """The brief allows vias in pads (filled and capped by the board maker)."""
+    t = open(dsn_path, encoding="utf-8").read()
+    open(dsn_path, "w", encoding="utf-8").write(t.replace("(via_at_smd off)", "(via_at_smd on)"))
+
+
+def given_tracks(board):
+    """Draws the track table of the brief. Returns (tracks, vias, connections still open)."""
+    n = v = 0
+    for name, layer, size, pts in GIVEN_TRACKS:
+        net = board.FindNet(name)
+        if net is None:
+            raise ValueError(f"the track table names net {name}, which this design does not have")
+        if layer == "via":
+            for x, y in pts:
+                one = _new_via(board, x, y, net)
+                one.SetWidth(mm(size[0]))
+                one.SetDrill(mm(size[1]))
+                one.SetLocked(True)
+                v += 1
+        else:
+            for a, b in zip(pts, pts[1:]):
+                _new_track(board, at(*a), at(*b), net, size[0], board.GetLayerID(layer)).SetLocked(True)
+                n += 1
+    fill_zones(board)
+    board.BuildConnectivity()
+    return n, v, board.GetConnectivity().GetUnconnectedCount(False)
+
+
 def _copy(v):
     """pcbnew hands back points by reference: copy one before the track it belongs to changes."""
     return pcbnew.VECTOR2I(int(v.x), int(v.y))
@@ -914,7 +952,7 @@ def _collides(board, track, layer, clearance=0.2):
     hw = track.GetWidth() / 2
     net = track.GetNetCode()
     if BOARD_WH[0]:                                    # board edge: keep 0.5 mm + half the track width
-        e = mm(0.5) + hw + mm(0.05)
+        e = mm(EDGE_COPPER) + hw + mm(0.05)
         for x, y in (a, b):
             if (x < mm(ORIGIN[0]) + e or y < mm(ORIGIN[1]) + e or
                     x > mm(ORIGIN[0] + BOARD_WH[0]) - e or y > mm(ORIGIN[1] + BOARD_WH[1]) - e):
@@ -1892,7 +1930,7 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
             pa = pb = sa[0]
         X0, Y0 = min(pa[0], pb[0]) - mm(margin), min(pa[1], pb[1]) - mm(margin)
         X1, Y1 = max(pa[0], pb[0]) + mm(margin), max(pa[1], pb[1]) + mm(margin)
-        e = mm(0.55) + mm(width) / 2
+        e = mm(EDGE_COPPER + 0.05) + mm(width) / 2
         X0, Y0 = max(X0, mm(ORIGIN[0]) + e), max(Y0, mm(ORIGIN[1]) + e)
         X1, Y1 = min(X1, mm(ORIGIN[0] + BOARD_WH[0]) - e), min(Y1, mm(ORIGIN[1] + BOARD_WH[1]) - e)
         ox, oy = pa[0] - int((pa[0] - X0) // G) * G, pa[1] - int((pa[1] - Y0) // G) * G
@@ -2661,7 +2699,7 @@ def _pad_clear(board, x, y, r, net, skip_fp=None, clearance=0.25, keep=(), skip_
     for fp in board.GetFootprints():
         if fp is not skip_fp:
             b = box(fp)
-            if b[0] - r < x < b[2] + r and b[1] - r < y < b[3] + r:
+            if not EXEMPT.get("under_parts") and b[0] - r < x < b[2] + r and b[1] - r < y < b[3] + r:
                 return False
             if _BOXES and not (b[0] - 6 < x < b[2] + 6 and b[1] - 6 < y < b[3] + 6):
                 continue                     # far away: none of its pads can be near
@@ -2749,17 +2787,21 @@ def ground_vias(board, net_name="GND", keep=(), joined=(), chips=None):
             elif oy:
                 dirs.append((0, 1 if oy > 0 else -1))
             dirs += [d for d in ((1, 0), (-1, 0), (0, 1), (0, -1)) if d not in dirs]
-            placed = False
+            placed, tight = False, bool(EXEMPT.get("under_parts"))
+            if tight:                                          # small vias, close to the pad or, as the last resort, in it
+                dirs += [(a, b) for a, b in ((1, 1), (1, -1), (-1, 1), (-1, -1))] + [(0, 0)]
             for dx, dy in dirs:
                 half = hw if dx else hh
-                for extra in ((0.3, 0.45, 0.6, 0.75, 0.95, 1.2, 1.6, 2.0) if fine else (0.95, 1.2, 1.6)):
+                for extra in ((0.0,) if not (dx or dy) else (FINE[1][0] / 2 + 0.02, 0.3, 0.45, 0.6, 0.75) if tight else (0.3, 0.45, 0.6, 0.75, 0.95, 1.2, 1.6, 2.0) if fine else (0.95, 1.2, 1.6)):
                     vx, vy = cx + dx * (half + extra), cy + dy * (half + extra)
-                    if not _pad_clear(board, vx, vy, 0.25 if fine else 0.3, net, skip_fp=None, keep=keep,
-                                      clearance=0.2 if fine else 0.25):
+                    if tight and dx and dy:
+                        vx, vy = cx + dx * (hw + extra * 0.7), cy + dy * (hh + extra * 0.7)
+                    if not _pad_clear(board, vx, vy, FINE[1][0] / 2 if tight else 0.25 if fine else 0.3, net, skip_fp=None, keep=() if tight else keep,
+                                      clearance=FINE[2] + 0.02 if tight else 0.2 if fine else 0.25):
                         continue
                     # the joining track must clear other copper too
-                    tr = _new_track(board, _copy(c), at(vx, vy), netinfo, min(0.4, 2 * hw, 2 * hh) if fine else 0.4, side)
-                    if _collides(board, tr, side, 0.2):
+                    tr = _new_track(board, _copy(c), at(vx, vy), netinfo, min(0.2 if tight else 0.4, 2 * hw, 2 * hh) if fine else 0.4, side)
+                    if _collides(board, tr, side, FINE[2] if tight else 0.2):
                         _rm(board, tr)
                         continue
                     v = _new_via(board, vx, vy, netinfo, 0.5, 0.3) if fine else _new_via(board, vx, vy, netinfo)
@@ -2838,6 +2880,7 @@ def add_fiducials(board, occupied, width, height, count=3, bottom=False, first=1
     if not pretty or count <= 0:
         return []
     out = []
+    mine = [(r, p) for r, p in sorted(GIVEN.items(), key=lambda t: ref_key(t[0])) if r.startswith("FID") and (p[3] == "B") == bottom]
     targets = [(MARGIN + 9, MARGIN + 1.5), (width - MARGIN - 9, height - MARGIN - 1.5), (MARGIN + 9, height - MARGIN - 1.5)]
     if FID_SIDE:
         targets = [(MARGIN + 1.5, MARGIN + 9), (width - MARGIN - 1.5, height - MARGIN - 9), (MARGIN + 1.5, height - MARGIN - 9)]
@@ -2847,6 +2890,8 @@ def add_fiducials(board, occupied, width, height, count=3, bottom=False, first=1
         targets = [(c, c), (width - c, height - c), (c, height - c)]
     if bottom:
         targets = [(width - x, y) for x, y in targets]
+    if mine:                                          # the placement table of the brief gives the fiducials too
+        targets, count = [p[:2] for r, p in mine], len(mine)
     for i, anchor in enumerate(targets[:count], first):
         fp = load_footprint(pretty, size)
         if fp is None:
@@ -2862,13 +2907,16 @@ def add_fiducials(board, occupied, width, height, count=3, bottom=False, first=1
         board.Add(fp)
         put(fp, 0, 0)
         b = box(fp)
-        spot = find_spot((b[2] - b[0], b[3] - b[1]), occupied, width, height, anchor, 1.0)
+        spot = (anchor[0] + b[0], anchor[1] + b[1]) if mine else find_spot((b[2] - b[0], b[3] - b[1]), occupied, width, height, anchor, 1.0)
         if spot is None:
             _rm(board, fp)
             continue
         put(fp, spot[0] - b[0], spot[1] - b[1])
         if bottom:
             _flip(fp)
+        if mine:                                      # copper stays off the 1 mm mask opening, no more: there is no room
+            for q in fp.Pads():
+                q.SetLocalClearance(mm(0.25))
         occupied.append(box(fp))
         out.append(fp.GetReference())
     return out
@@ -3344,7 +3392,7 @@ def test_point_nets(board, power):
 def use_modules(spec, layout):
     """The module placer is for bigger boards without Pico sockets; the others keep the placement above."""
     parts = spec.get("parts") or []
-    return os.environ.get("KICAD_AGENT_PLACER", "1") != "0" and not layout.get("pico") and len(parts) >= 80 \
+    return os.environ.get("KICAD_AGENT_PLACER", "1") != "0" and not layout.get("pico") and (len(parts) >= 80 or bool(GIVEN)) \
         and os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcb_placer.py"))
 
 
@@ -3385,16 +3433,21 @@ def module_place(by_ref, width, height, layout, keep, notes):
     import pcb_placer
     parts, tps = [], []
     for ref, (part, fp) in by_ref.items():
-        if ref.startswith("TP") and len(list(fp.Pads())) == 1:
+        given = GIVEN.get(ref)
+        if ref.startswith("TP") and len(list(fp.Pads())) == 1 and not given:
             tps.append(ref)                       # on the bottom, after the ground vias
             continue
         fixed = None
         if ref in layout.get("holes", []):
             q = fp.GetPosition()
             fixed = (pcbnew.ToMM(q.x) - ORIGIN[0], pcbnew.ToMM(q.y) - ORIGIN[1], 0)
+        elif given:
+            fixed = given[:3]
+        turns = [0, 90, 180, 270] + ([given[2]] if given and given[2] not in (0, 90, 180, 270) else [])
+
         def turned():
             geo = {}
-            for rot in (0, 90, 180, 270):
+            for rot in turns:
                 put(fp, 0, 0, rot)
                 geo[rot] = (box(fp), [(str(q.GetNumber()), q.GetNetname(), pcbnew.ToMM(q.GetPosition().x) - ORIGIN[0],
                                        pcbnew.ToMM(q.GetPosition().y) - ORIGIN[1], pcbnew.ToMM(q.GetBoundingBox().GetWidth()),
@@ -3410,15 +3463,15 @@ def module_place(by_ref, width, height, layout, keep, notes):
             put(fp, 0, 0, 0)
             _flip(fp)
         geo = turned()
-        both = bool((layout.get("hints") or {}).get("flip"))     # chips on both sides: only pads and vias that go through count for the other side
-        flip = not fixed and not conn and part.get("module") in ((layout.get("hints") or {}).get("flip") or ()) \
+        both = bool((layout.get("hints") or {}).get("flip")) or any(p[3] == "B" for p in GIVEN.values())     # chips on both sides: only pads and vias that go through count for the other side
+        flip = given[3] == "B" if given else not fixed and not conn and part.get("module") in ((layout.get("hints") or {}).get("flip") or ()) \
             and all(q.GetAttribute() == pcbnew.PAD_ATTRIB_SMD or pcbnew.ToMM(q.GetDrillSize().x) < 0.45 for q in fp.Pads())   # thermal vias are fine
         if flip:                                    # the user wants this circuit on the bottom, chips too
             put(fp, 0, 0, 0)
             _flip(fp)
             low = turned()
         through = {}
-        for rot in (0, 90, 180, 270):               # what this part takes up on the other side too
+        for rot in turns:                           # what this part takes up on the other side too
             put(fp, 0, 0, rot)
             net_gnd = [q for q in fp.Pads() if q.GetNetname() == "GND" and q.GetAttribute() == pcbnew.PAD_ATTRIB_SMD
                        and min(_pad_rect(q)[2] - _pad_rect(q)[0], _pad_rect(q)[3] - _pad_rect(q)[1]) >= 1.2]
@@ -3426,7 +3479,7 @@ def module_place(by_ref, width, height, layout, keep, notes):
                 if net_gnd and not conn and len(list(fp.Pads())) >= 5 else []
             through[rot] = [_pad_rect(q) for q in fp.Pads()
                             if q.GetAttribute() in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_NPTH) or q.IsOnLayer(pcbnew.B_Cu) != flip] \
-                + [_pad_rect(q) for q in ep] + ([box(fp)] if fixed else [])
+                + [_pad_rect(q) for q in ep] + ([box(fp)] if fixed and not given else [])
             for z in fp.Zones():                    # a coax socket's no-copper area goes through all layers
                 if z.GetIsRuleArea() and z.IsOnLayer(pcbnew.B_Cu) and (z.GetDoNotAllowTracks() or z.GetDoNotAllowPads()):
                     q = z.GetBoundingBox()
@@ -3441,7 +3494,7 @@ def module_place(by_ref, width, height, layout, keep, notes):
                       "lib": str(fp.GetFPID().GetLibNickname()), "fp": str(fp.GetFPID().GetLibItemName()), "geo": geo, "low": low, "through": through,
                       "face": [face_rotation(fp, s) for s in ("bottom", "right", "top", "left")] if conn else None,
                       "datum": edge_datum(fp) if conn else None, "fixed": fixed})
-        if fixed:
+        if fixed and (not given or ref in layout.get("holes", [])):
             put(fp, *fixed)
     t = time.time()
     pl = pcb_placer.Placer(parts, width, height, layout.get("power_nets") or [], keep, hints=layout.get("hints"),
@@ -3449,15 +3502,22 @@ def module_place(by_ref, width, height, layout, keep, notes):
     TWINS.clear()
     TWINS.update(pl.twins())
     FID_SIDE[:] = [True] if pl.fid_side else []
-    pos, failed = pl.run()
+    if parts and all(p["fixed"] for p in parts):      # the brief places every part: nothing to search for
+        pos, failed, pl.count = {p["ref"]: p["fixed"] for p in parts}, [], len({p["module"] for p in parts})
+    else:
+        pos, failed = pl.run()
+    if GIVEN:
+        notes.append(f"{sum(r in GIVEN for r in pos)} parts placed by the placement table of the brief")
     for ref, (x, y, rot) in pos.items():
         if ref not in layout.get("holes", []):
             if ref in pl.low:
                 put(by_ref[ref][1], 0, 0, 0)
                 _flip(by_ref[ref][1])
             put(by_ref[ref][1], x, y, rot)
-    if pl.low:
-        notes.append(f"{len(pl.low)} parts on the bottom" + (f", with the whole of {', '.join(sorted({p['module'] for p in parts if p['flip']}))}, as asked" if any(p["flip"] for p in parts)
+    if pl.low and all(p["fixed"] for p in parts):
+        notes.append(f"{len(pl.low)} parts on the bottom, as the placement table says")
+    elif pl.low:
+        notes.append(f"{len(pl.low)} parts on the bottom" + (f", with the whole of {', '.join(sorted({p['module'] for p in parts if p['flip'] and not p['fixed']}))}, as asked" if any(p["flip"] and not p["fixed"] for p in parts)
                                                             else ": decoupling and support parts; chips, connectors, RF, clock and converter parts on top"))
     notes.append(f"placed by module: {pl.count} groups, each IC with its own parts; edge connectors: "
                  + ", ".join(r for r in pl.order if pl.is_edge(r)))
@@ -3489,7 +3549,10 @@ def thermal_vias(board, net_name="GND", pitch=1.0):
         if not any(x0 < x < x1 and y0 < y < y1 for x, y in own):          # the footprint has no vias of its own
             for i in range(nx):
                 for j in range(ny):
-                    v = _new_via(board, (x0 + x1) / 2 + (i - (nx - 1) / 2) * pitch, (y0 + y1) / 2 + (j - (ny - 1) / 2) * pitch, net)
+                    vx, vy = (x0 + x1) / 2 + (i - (nx - 1) / 2) * pitch, (y0 + y1) / 2 + (j - (ny - 1) / 2) * pitch
+                    if EXEMPT.get("under_parts") and not _pad_clear(board, vx, vy, FINE[1][0] / 2, net.GetNetCode(), clearance=FINE[2] + 0.02):
+                        continue                              # a part on the other side is in the way
+                    v = _new_via(board, vx, vy, net)
                     v.SetLocked(True)
                     n += 1
         joined.add(_uid(ep))
@@ -3515,7 +3578,7 @@ def thermal_vias(board, net_name="GND", pitch=1.0):
             trs = [_new_track(board, _copy(c), at(*(mid or end)), net, wide, fp.GetLayer())]
             if mid:
                 trs.append(_new_track(board, at(*mid), at(*end), net, wide, fp.GetLayer()))
-            if any(_collides(board, tr, fp.GetLayer(), 0.15) for tr in trs):
+            if any(_collides(board, tr, fp.GetLayer(), min(0.15, CLEARANCE)) for tr in trs):
                 for tr in trs:
                     _rm(board, tr)
                 continue
@@ -3605,7 +3668,7 @@ def prewire(board, power, reach=9.0, group=None, only=None, skip=()):
         if len(list(fb.Pads())) > len(list(fa.Pads())):      # start at the IC
             fa, a, pa, fb, b, pb = fb, b, pb, fa, a, pa
         size = [min(p.GetBoundingBox().GetWidth(), p.GetBoundingBox().GetHeight()) for p in (a, b)]
-        width = min(WIDTHS.get(net, 0.2), pcbnew.ToMM(min(size)))
+        width = min(WIDTHS.get(net, float(EXEMPT.get("signal_track") or 0.2)), pcbnew.ToMM(min(size)))
         for pts in _stub_paths(fa, a, pa, pb):
             back = _exit_dirs(fb, b) if len(list(fb.Pads())) > 3 else None
             v = (pts[-2][0] - pts[-1][0], pts[-2][1] - pts[-1][1])
@@ -3656,7 +3719,7 @@ def pin_vias(board, power, keep=(), group=None, reach=5.0):
             continue
         net = a.GetNet()
         pa, pb = a.GetPosition(), b.GetPosition()
-        pw = WIDTHS.get(a.GetNetname(), TRACK)
+        pw = WIDTHS.get(a.GetNetname(), float(EXEMPT.get("signal_track") or TRACK))
         bb = a.GetBoundingBox()
         wa = min(pw, pcbnew.ToMM(min(bb.GetWidth(), bb.GetHeight())))
         half = pcbnew.ToMM(max(bb.GetWidth(), bb.GetHeight())) / 2
@@ -3668,7 +3731,7 @@ def pin_vias(board, power, keep=(), group=None, reach=5.0):
         spots.sort(key=lambda s: math.hypot(s[0] - pcbnew.ToMM(pb.x) + ORIGIN[0], s[1] - pcbnew.ToMM(pb.y) + ORIGIN[1]))
         for vx, vy in spots:
             old = ka in used
-            if not old and not _pad_clear(board, vx, vy, 0.25, net.GetNetCode(), clearance=CLEARANCE, keep=keep):
+            if not old and not _pad_clear(board, vx, vy, min(0.25, FINE[1][0] / 2), net.GetNetCode(), clearance=CLEARANCE, keep=() if EXEMPT.get("under_parts") else keep):
                 continue
             made = [] if old else [_new_track(board, _copy(pa), at(vx, vy), net, wa, pcbnew.F_Cu)]
             v = at(vx, vy)
@@ -3709,6 +3772,8 @@ _BODIES = {}
 
 def _crosses_body(board, t, ends):
     """The track would run under a part (between its pad rows)."""
+    if EXEMPT.get("under_parts"):
+        return False
     L = t.GetLayer()
     if L not in _BODIES:
         _BODIES[L] = body_keepouts(board, quads=True, side=L)
@@ -3775,8 +3840,10 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
             ds.m_MinThroughDrill = mm(min(0.3, FINE[1][1]))
             if FINE[1][0] - FINE[1][1] < 0.2 or FINE[1][1] < 0.3:
                 ds.m_ViasMinAnnularWidth = mm(0.07)
+                if EXEMPT:
+                    ds.m_HoleToHoleMin = mm(0.2)
                 ds.m_HoleClearance = mm(0.2)               # KiCad's own 0.25 is stricter than the makers' 0.2 for a via hole to copper
-            ds.m_CopperEdgeClearance = mm(0.3 if TINY else 0.5)
+            ds.m_CopperEdgeClearance = mm(float(EXEMPT.get("edge") or (0.3 if TINY else 0.5)))
     except Exception:
         pass
 
@@ -3809,6 +3876,8 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                 except Exception:
                     pass
         board.Add(fp)
+        if EXEMPT.get("under_parts"):
+            loosen(fp)
         pads = {}
         for pad in fp.Pads():
             pads.setdefault(str(pad.GetNumber()), []).append(pad)
@@ -3841,6 +3910,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     wire_keep = []                            # no copper at all here (screw heads, antenna)
     for ref, (x, y) in zip([r for r in layout.get("holes", []) if r in by_ref], corners):
         fp = by_ref[ref][1]
+        x, y = GIVEN[ref][:2] if ref in GIVEN else (x, y)
         put(fp, x, y)
         remember(ref, box(fp))
         r = float(layout.get("hole_keepout", 3.5))      # screw head / washer: no copper within r
@@ -4081,7 +4151,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
         remember(part["ref"], box(fp))
         add_pads(fp)
 
-    outline(board, width, height, layout.get("corner_radius", 1.5 if TINY else CORNER_RADIUS))
+    outline(board, width, height, float(EXEMPT.get("corner") or layout.get("corner_radius", 1.5 if TINY else CORNER_RADIUS)))
     BOARD_WH[0], BOARD_WH[1] = width, height
     moved = refs_inside(board, width, height)
     if moved:
@@ -4092,7 +4162,8 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     fids += add_fiducials(board, low, width, height, int(layout.get("fiducials", 3)), True, len(fids) + 1)
     for ref in fids:                              # fiducial: its 2 mm mask opening stays clear of tracks
         fb = box(board.FindFootprintByReference(ref))
-        wire_keep.append((fb[0] - 0.3, fb[1] - 0.3, fb[2] + 0.3, fb[3] + 0.3))
+        c = 0.0 if GIVEN else 0.3
+        wire_keep.append((fb[0] - c, fb[1] - c, fb[2] + c, fb[3] + c))
     if fids:
         notes.append("fiducials: " + ", ".join(fids))
     if layout.get("silk_labels"):
@@ -4126,7 +4197,13 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
         pcbnew.SaveBoard(path, board, True)
 
     routing = {"asked": bool(route)}
-    if route and not outside and layout.get("pour"):
+    if route and not outside and GIVEN_TRACKS:
+        n, v, left = given_tracks(board)
+        routing["given_tracks"], routing["given_open"] = [n, v], left
+        if layout.get("pour") and layers >= 4:
+            pour_zone(board, nets[layout["pour"]["net"]], "F.Cu", width, height)
+        pcbnew.SaveBoard(path, board)
+    if route and not outside and layout.get("pour") and not GIVEN_TRACKS:
         try:
             joined = set()
             if modules:
@@ -4164,7 +4241,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
             problems.append("no room on the bottom for test points: " + ", ".join(lost))
         pcbnew.SaveBoard(path, board)
     pairs = usb_pairs(nets)
-    if route and not outside:
+    if route and not outside and not (GIVEN_TRACKS and not routing["given_open"]):      # all drawn: the router has nothing to do
         dsn = os.path.join(out_dir, "route.dsn")
         try:
             ok = pcbnew.ExportSpecctraDSN(board, dsn)
@@ -4181,12 +4258,14 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                     routing["switch_nets_bottom"] = widen_power(dsn, sorted(n for n in sw if sw[n] == pcbnew.B_Cu), "SWITCHB", POWER_TRACK, "B.Cu")
             dsn_rules(dsn, FINE[2] if modules else 0.25, 1.5 if modules and layers >= 4 else BOTTOM_COST)     # layer 2 is the ground plane
             routing["outlines_dropped"] = drop_outlines(dsn)   # plan-fix v1
-            routing["via_keepouts"] = add_via_keepouts(dsn, via_keepouts(board, extra_keep, -FINE[2] if modules else 0.25))
+            if EXEMPT.get("under_parts"):                    # the brief allows vias and tracks under parts
+                dsn_vias_in_pads(dsn)
+            routing["via_keepouts"] = 0 if EXEMPT.get("under_parts") else add_via_keepouts(dsn, via_keepouts(board, extra_keep, -FINE[2] if modules else 0.25))
             routing["usb_pairs_top_only"] = usb_dsn_class(dsn, pairs, *(("F.Cu B.Cu", 0.2) if modules else ()))
-            e = 0.55                              # board edge: tracks keep 0.5 mm + clearance off the edge
+            e = EDGE_COPPER + 0.05                # board edge: tracks keep 0.5 mm + clearance off the edge
             routing["copper_keepouts"] = add_wire_keepouts(dsn, wire_keep + [(0, 0, width, e), (0, height - e, width, height),
                                                                             (0, 0, e, height), (width - e, 0, width, height)])
-            routing["no_tracks_under_parts"] = (
+            routing["no_tracks_under_parts"] = 0 if EXEMPT.get("under_parts") else (
                 add_wire_keepouts(dsn, body_keepouts(board, quads=True, side=pcbnew.F_Cu, m=0.3), ("F.Cu",))
                 + add_wire_keepouts(dsn, body_keepouts(board, quads=True, side=pcbnew.B_Cu, m=0.3), ("B.Cu",))
                 ) if modules else add_wire_keepouts(dsn, body_keepouts(board))   # never under a part
@@ -4197,7 +4276,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
             routing["dsn"] = True
         except Exception as e:
             routing["error"] = f"DSN export failed: {e}"
-    elif route:
+    elif route and outside:
         routing["error"] = "not routed: some parts did not fit on the board"
     state = {"problems": problems, "notes": notes, "outside_board": outside, "routing": routing,
              "nets": len(nets), "keep": keep, "usb_pairs": pairs, "edge_refs": bottom_refs + side_refs,
@@ -4311,6 +4390,8 @@ def finish(spec, width, height, layers, out_dir):
                                                            "routing": {}, "nets": 0}
     board = pcbnew.LoadBoard(path)
     routing = state.get("routing") or {}
+    if EXEMPT:
+        board.GetDesignSettings().m_HoleToHoleMin = mm(0.2)      # KiCad puts its own 0.25 back when it loads the board
     ses = os.path.join(out_dir, "route.ses")
     if os.path.exists(ses):
         ok = False
@@ -4457,6 +4538,12 @@ def finish(spec, width, height, layers, out_dir):
         if state.get("kinds") and HIDDEN:
             state["notes"].append(f"{len(HIDDEN)} references of small parts have no room on the silkscreen: they are on the Fab layer")
         routing["refs_moved"] = len(mv) + len(sh)
+        if TINY:                                          # no text across pads: these references go to the Fab layer too
+            for ref in bad:
+                f = board.FindFootprintByReference(ref)
+                if f is not None:
+                    f.Reference().SetLayer(pcbnew.B_Fab if f.GetLayer() == pcbnew.B_Cu else pcbnew.F_Fab)
+            bad = []
         if bad:
             state["notes"].append("silkscreen still crowded at: " + ", ".join(bad))
     except Exception as e:
@@ -4542,6 +4629,35 @@ def finish(spec, width, height, layers, out_dir):
     return report
 
 
+def loosen(fp):
+    """The brief allows tracks under parts: a coax socket's no-copper area counts on the part's own side only, and a footprint's own
+    wider clearance gives way to the board's. The ground plane on layer 2 lies between the socket and everything below."""
+    for z in fp.Zones():
+        if z.GetIsRuleArea() and z.IsOnLayer(pcbnew.F_Cu):
+            own = pcbnew.LSET()
+            own.AddLayer(pcbnew.F_Cu)
+            z.SetLayerSet(own)
+    if not fp.GetReference().startswith("FID"):
+        for it in [fp] + list(fp.Pads()):
+            try:
+                it.SetLocalClearance(None)
+            except TypeError:
+                it.SetLocalClearance(0)
+
+
+def exemptions(hints):
+    """The placement table and the exemptions of the brief. A board without them is built by the normal rules."""
+    global FINE, CLEARANCE, POWER_TRACK, RF_TRACK, EDGE_COPPER
+    GIVEN.update({r: (float(p[0]), float(p[1]), float(p[2]), str(p[3])) for r, p in (hints.get("place") or {}).items()})
+    EXEMPT.update(hints.get("exempt") or {})
+    GIVEN_TRACKS[:] = hints.get("tracks") or []
+    via = EXEMPT.get("via") or FINE[1]
+    FINE = (float(EXEMPT.get("track") or FINE[0]), (float(via[0]), float(via[1])), float(EXEMPT.get("clearance") or FINE[2]))
+    CLEARANCE = float(EXEMPT.get("clearance") or CLEARANCE)
+    POWER_TRACK, RF_TRACK = float(EXEMPT.get("power_track") or POWER_TRACK), float(EXEMPT.get("rf_track") or RF_TRACK)
+    EDGE_COPPER = float(EXEMPT.get("edge") or EDGE_COPPER)
+
+
 def main():
     if os.environ.get("PYTHONHASHSEED") != "0":          # the same input always gives the same board
         os.execve(sys.executable, [sys.executable] + sys.argv, dict(os.environ, PYTHONHASHSEED="0"))
@@ -4551,13 +4667,17 @@ def main():
     if layers >= 6:                         # a 6-layer board is chosen for a full board: finer tracks and smaller vias, still standard at JLCPCB
         global FINE
         FINE = (0.127, (0.45, 0.3), 0.124)
-        if width * height < TINY_MM2:       # a tiny board: parts nearly touch, small fiducials in the corners
+        if max(width, height) <= TINY_MM:   # a tiny board: parts nearly touch, small fiducials in the corners
             global MARGIN, TINY
             MARGIN, TINY = 0.8, True
             FINE = (0.1, (0.4, 0.2), 0.1)       # still inside JLCPCB's 6-layer limits, but small holes can cost extra
             import pcb_placer
             pcb_placer.tiny()
     spec = json.load(open(spec_path, encoding="utf-8"))
+    hints = ((spec.get("board") or {}).get("layout") or {}).get("hints") or {}
+    exemptions(hints if TINY else {k: v for k, v in hints.items() if k != "exempt"})     # a bigger board keeps the standard rules
+    if hints.get("exempt") and not TINY:
+        print(f"the exemptions in the brief are for 6-layer boards up to {TINY_MM:g} x {TINY_MM:g} mm: not used here", file=sys.stderr, flush=True)
     os.makedirs(out_dir, exist_ok=True)
     if stage == "check":
         place(spec, width, height, layers, out_dir, True, only_check=True)

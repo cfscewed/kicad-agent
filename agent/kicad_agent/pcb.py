@@ -99,7 +99,7 @@ def unpack(data: bytes, folder: Path) -> list[str]:
 def _router_flags(spec: dict) -> str:   # plan-fix v1.6
     """Boards placed by module: the chips' pins already have their tracks and vias, so no fanout round, and no via in a pad."""
     lay = (spec.get("board") or {}).get("layout") or {}
-    if lay.get("pico") or len(spec.get("parts") or []) < 80 or os.environ.get("KICAD_AGENT_PLACER", "1") == "0":
+    if lay.get("pico") or len(spec.get("parts") or []) < 80 and not (lay.get("hints") or {}).get("place") or os.environ.get("KICAD_AGENT_PLACER", "1") == "0":
         return ""
     return ("--router.fanout.enabled=false --router.autorouter.exit_stubs=true --router.autorouter.via_in_pad="
             + ("true" if int((spec.get("board") or {}).get("layers") or 2) >= 6 else "false"))
@@ -166,7 +166,9 @@ def make_pcb(spec: dict, folder: Path) -> str:
     if rep.get("problems"):
         parts.append("problems: " + "; ".join(rep["problems"]))
     r = rep.get("routing") or {}   # agent-rules v1
-    if r.get("imported"):
+    if r.get("given_tracks") and not r.get("imported"):   # plan-fix v1.6.9
+        parts.append(f"tracks drawn from the track table of the brief ({r['given_tracks'][0]} segments, {r['given_tracks'][1]} vias)")
+    elif r.get("imported"):
         parts.append(f"routed by Freerouting ({r.get('tracks', 0)} track segments, {r.get('vias', 0)} vias), GND pour on B.Cu")
     elif r.get("error"):
         parts.append("not routed: " + str(r["error"])[:300])

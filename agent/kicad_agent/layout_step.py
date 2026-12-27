@@ -21,6 +21,7 @@ KINDS = ("rf", "clock", "high_current", "sensitive", "slow")
 SIDES = ("left", "right", "top", "bottom")
 PLACES = ("top left", "top right", "bottom left", "bottom right") + SIDES
 REQUEST = ""                                            # what the user typed, set by agent.py
+GIVEN = {}                                              # the placement, exemption and track tables of the brief, set by learn()
 
 _S = {"type": "string"}
 _N = {"type": "number"}
@@ -52,7 +53,7 @@ def log(msg):
 def enabled(spec):
     lay = (spec.get("board") or {}).get("layout") or {}
     return os.environ.get("KICAD_AGENT_LAYOUT_LLM", "1") != "0" and os.environ.get("KICAD_AGENT_PLACER", "1") != "0" \
-        and not lay.get("pico") and len(spec.get("parts") or []) >= 80
+        and not lay.get("pico") and (len(spec.get("parts") or []) >= 80 or "place" in GIVEN or bool((lay.get("hints") or {}).get("place")))
 
 
 # -------------------------------------------------------- the user's own rules
@@ -66,6 +67,11 @@ def my_rules():
 
 def learn(text):
     """"layout rule: ..." typed by the user is kept for every later board. Returns the answer, or None for other requests."""
+    GIVEN.clear()
+    try:
+        GIVEN.update(tables(text))
+    except ValueError as e:
+        return f"Nothing was built: {e}"
     m = re.match(r"\s*(?:please\s+)?(?:remember\s+(?:this\s+)?)?layout\s+rules?\s*:\s*(\S.*)", text or "", re.I | re.S)
     if not m or len(m.group(1)) > 2000:
         return None
@@ -78,6 +84,54 @@ def learn(text):
         MY_RULES.write_text((have or "# My layout rules") + "\n" + "\n".join(f"- {l}" for l in add) + "\n", encoding="utf-8")
     return ("Layout rule saved for every later board: " + "; ".join(add) if add else "That layout rule was already saved.") \
         + f"\nAll of your rules are in {MY_RULES}."
+
+
+# -------------------------------------------------------- tables of the brief that code follows to the letter (plan-fix v1.6.9)
+
+EXEMPTIONS = (                                          # words in the Rule column -> (name, lowest value the board maker can make)
+    (r"via", "via", None), (r"under", "under_parts", None), (r"edge", "edge", 0.2), (r"corner", "corner", 0.0),
+    (r"antenna|\brf\b", "rf_track", 0.1), (r"supply|power", "power_track", 0.1), (r"signal", "signal_track", 0.1),
+    (r"track", "track", 0.1), (r"gap|spacing|clearance", "clearance", 0.1))
+
+
+def _rows(text, heading):
+    """The cells of the first table below a heading with this word in it, without its header row."""
+    m = re.search(rf"(?mi)^#+[^\n]*\b{heading}\b[^\n]*\n(.*?)(?=^#+\s|\Z)", text or "", re.S)
+    rows = [[c.strip().strip("`") for c in l.strip().strip("|").split("|")] for l in (m[1] if m else "").splitlines() if l.lstrip().startswith("|")]
+    return [r for r in rows[1:] if not all(re.fullmatch(r":?-+:?", c) for c in r)]
+
+
+def tables(text):
+    """{"place": {ref: [x, y, rotation, "T" or "B"]}, "exempt": {rule: value}, "tracks": [[net, layer, width, [[x, y], ...]]]} from the brief.
+    A row that can't be read stops the run: a part in the wrong place would be worse."""
+    num = lambda c: [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", c)]
+    out, bad = {"place": {}, "exempt": {}, "tracks": []}, []
+    for r in _rows(text, "placement table"):
+        try:
+            side = {"t": "T", "b": "B"}[r[4][:1].lower()]
+            out["place"][r[0]] = [float(r[1]), float(r[2]), float(r[3]) % 360, side]
+        except (IndexError, KeyError, ValueError):
+            bad.append(" | ".join(r))
+    for r in _rows(text, "exemptions"):
+        name, low = next(((n, l) for w, n, l in EXEMPTIONS if re.search(w, r[0], re.I) and not (n == "via" and re.search("under", r[0], re.I))), (None, None))
+        v = num(r[1]) if len(r) > 1 else []
+        if name == "under_parts" and len(r) > 1:
+            out["exempt"][name] = bool(re.match(r"yes|allow", r[1], re.I))
+        elif name == "via" and len(v) == 2 and v[1] >= 0.15 and v[0] - v[1] >= 0.1:
+            out["exempt"][name] = v
+        elif name and low is not None and len(v) == 1 and v[0] >= low:
+            out["exempt"][name] = v[0]
+        else:
+            bad.append(" | ".join(r[:2]))
+    for r in _rows(text, "track table"):
+        pts = [num(q) for q in r[3].split()] if len(r) > 3 else []
+        if len(r) < 4 or r[1] not in ("F.Cu", "In2.Cu", "In3.Cu", "B.Cu", "via") or any(len(q) != 2 for q in pts) or len(pts) < (1 if r[1] == "via" else 2):
+            bad.append(" | ".join(r)[:80])
+        else:
+            out["tracks"].append([r[0], r[1], num(r[2]), pts])
+    if bad:
+        raise ValueError("these rows of the brief's layout tables can't be read: " + "; ".join(bad[:5]))
+    return {k: v for k, v in out.items() if v}
 
 
 # -------------------------------------------------------- what the model reads
@@ -202,8 +256,11 @@ def ask(messages):
     return plan
 
 
+TABLES = ("place", "exempt", "tracks")
+
+
 def _empty(h):
-    return not h or not any(h.get(k) for k in ("nets", "near", "apart", "edges", "areas", "flip", "top", "bottom"))
+    return not h or not any(h.get(k) for k in ("nets", "near", "apart", "edges", "areas", "flip", "top", "bottom") + TABLES)
 
 
 def pieces(h):
@@ -224,8 +281,9 @@ def merge(h, new):
            "areas": {**(h.get("areas") or {}), **(new.get("areas") or {})},
            "near": [x for x in h.get("near") or [] if x["ref"] not in refs] + (new.get("near") or []),
            "apart": [x for x in h.get("apart") or [] if (x["a"], x["b"]) not in ab] + (new.get("apart") or [])}
-    if h.get("flip"):
-        out["flip"] = h["flip"]
+    for k in ("flip",) + TABLES:
+        if h.get(k):
+            out[k] = h[k]
     for k, other in (("top", "bottom"), ("bottom", "top")):
         out[k] = [r for r in h.get(k) or [] if r not in (new.get(other) or [])] + [r for r in new.get(k) or [] if r not in (h.get(k) or [])]
     return out
@@ -285,6 +343,12 @@ def improve(spec, measure, ask=ask, rounds=None):
     if asked:
         start = merge(start, {"areas": asked})
         log("asked for: " + ", ".join(f"{w} at the {s}" for w, s in asked.items()))
+    if GIVEN:
+        start = {**merge(start, {}), **GIVEN}
+    fixed = set((start or {}).get("place") or {})
+    if fixed:
+        lost = sorted(r for r in fixed - {p["ref"] for p in spec["parts"]} if not r.startswith("FID"))
+        log(f"{len(fixed)} positions from the placement table of the brief" + (f"; not in this design: {', '.join(lost)}" if lost else ""))
     best_h = start if not _empty(start) else None
     def place(h):
         left[0] -= 1
@@ -292,6 +356,9 @@ def improve(spec, measure, ask=ask, rounds=None):
     best = place(best_h)
     log(f"placed with {'the saved plan' if best_h else 'the built-in rules'}: score {best['score']}")
     report.append(f"start {best['score']}")
+    if fixed >= {p["ref"] for p in spec["parts"]}:           # every part has its place: nothing left to plan
+        report.append("every part placed by the brief's table")
+        return best_h, best, report
     sys_msg = {"role": "system", "content": system_text()}
     b = spec["board"]
     base = (f"Board: {b['width_mm']} x {b['height_mm']} mm, {b['layers']} layers.\n"

@@ -74,7 +74,7 @@ class Board:
             if ref in skip:
                 continue
             low = f.GetLayer() == pcbnew.B_Cu
-            if low and self.module(ref) not in ((hints or {}).get("flip") or ()) and (ref[0] in "UQJKY" or is_connector(f)) and not ref.startswith("TP"):
+            if low and ref not in ((hints or {}).get("place") or {}) and self.module(ref) not in ((hints or {}).get("flip") or ()) and (ref[0] in "UQJKY" or is_connector(f)) and not ref.startswith("TP"):
                 self.add("side", f"{ref} is on the bottom; chips, connectors and crystals belong on top", 1, 0, [ref])
             xs, ys = [p["x"] for p in self.pads[ref]], [p["y"] for p in self.pads[ref]]
             if xs and (max(xs) < 0 or min(xs) > self.w or max(ys) < 0 or min(ys) > self.h):
