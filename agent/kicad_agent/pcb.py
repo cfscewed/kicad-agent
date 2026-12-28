@@ -161,6 +161,10 @@ def make_pcb(spec: dict, folder: Path) -> str:
         raise RuntimeError(f"the Pi returned no board file (got: {', '.join(files) or 'nothing'})")
     rep = json.loads((folder / "pcb_report.json").read_text(encoding="utf-8"))
     parts = [f"{rep['board']}, {rep['footprints']} footprints placed, {rep['nets']} nets"]
+    if rep.get("ready") is False:   # plan-fix v1.7: the verdict comes first
+        parts.insert(0, "NOT READY TO ORDER: " + "; ".join(rep.get("not_ready") or []))
+    elif rep.get("ready"):
+        parts.insert(0, "All connections are routed and no blocking fault was found. Review the board before ordering")
     if rep.get("outside_board"):
         parts.append("did not fit, parked right of the board: " + ", ".join(rep["outside_board"]))
     if rep.get("problems"):

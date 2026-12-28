@@ -36,9 +36,50 @@ GND = re.compile(r"^(GND|AGND|DGND|PGND|VSS)\w*$", re.I)
 SMALL_COAX = re.compile(r"U\.?FL|MHF|MCRF|W\.?FL", re.I)          # small sockets for a cable: a row on one board edge, evenly spaced
 
 
+GUARD = re.compile(r"^(SM[ABCF]J?\d|SMF\d|P[46]KE|P4SMA|1\.5KE|USBLC|PESD|ESD|TPD\d+[ES]|NUP\d|SM712|PRTR|SP05|SP30|CDSOT|RCLAMP|SRV05|IP4\d{3}|LESD)", re.I)
+
+
+def guards(parts, connectors, skip=()):
+    """Surge and ESD parts and the connector each one protects: {part: (connector, net)} (plan-fix v1.7).
+    parts = {ref: (value, module, {pin: net})}; only a part that shares a net directly with a connector counts."""
+    out = {}
+    for r, (value, module, pins) in parts.items():
+        if kind(r) not in ("D", "U", "IC", "TVS", "Z") or not GUARD.match(str(value).strip()):
+            continue
+        mine = {n for n in pins.values() if n and not GND.match(n) and n not in skip}
+        best = None
+        for c in connectors:
+            nets = set(parts[c][2].values())
+            both = mine & nets
+            if both:
+                k = (len(both), parts[c][1] == module, -len(parts[c][2]), c)
+                if best is None or k > best[0]:
+                    best = k, c, sorted(both, key=lambda n: (bool(re.match(r"^(VBUS|V\w*|\+?\d+V\d*)$", n)), n))[0]
+        if best:
+            out[r] = best[1:]
+    return out
+
+
 def ref_key(ref):
     m = re.match(r"([A-Za-z]+)(\d*)", ref)
     return (m.group(1), int(m.group(2) or 0)) if m else (ref, 0)
+
+
+def farad(value):
+    m = re.match(r"\s*([\d.]+)\s*([pnuµμm]?)F", str(value), re.I)
+    return float(m.group(1)) * {"p": 1e-12, "n": 1e-9, "m": 1e-3, "": 1.0}.get(m.group(2).lower(), 1e-6) if m else 0.0
+
+
+def ohm(value):
+    m = re.match(r"\s*(\d+(?:\.\d+)?)\s*(m|k|M|R|Ω|ohm)?(\d*)", str(value))
+    if not m:
+        return 1e9
+    v = float(m.group(1) + ("." + m.group(3) if m.group(2) in ("R", "k", "M") and m.group(3) else ""))
+    return v * {"m": 1e-3, "k": 1e3, "M": 1e6}.get(m.group(2) or "", 1.0)
+
+
+def p_conn(p):
+    return p["lib"].startswith(("Connector", "TerminalBlock"))
 
 
 def kind(ref):
@@ -80,9 +121,10 @@ SIDES = {"bottom": 0, "right": 1, "top": 2, "left": 3}
 
 
 class Placer:
-    def __init__(self, parts, width, height, power=(), keep=(), seed=1, log=None, hints=None):
+    def __init__(self, parts, width, height, power=(), keep=(), seed=1, log=None, hints=None, heavy=()):
         self.P = {p["ref"]: p for p in parts}
         self.order = [p["ref"] for p in parts]
+        self.seq = {p["ref"]: p.get("seq", i) for i, p in enumerate(parts)}      # the order of the brief: a capacitor stands after its chip
         self.W, self.H = width, height
         self.keep = list(keep)
         self.rng = random.Random(seed)
@@ -100,6 +142,10 @@ class Placer:
         self.rf |= {n for n, k in kinds.items() if k == "rf" and n not in self.power}
         self.clock |= {n for n, k in kinds.items() if k == "clock" and n not in self.power}
         self.weight = {n: 0.0 if GND.match(n) else (1.0 if len(self.nets[n]) <= 4 else 0.12) if n in self.power else 3.0 if n in self.rf else 2.5 if n in self.clock else 1.0 for n in self.nets}
+        self.path = {n for n in heavy if n in self.nets and len([r for r in self.nets[n] if kind(r) not in ("C", "TP")]) <= 4 and not GND.match(n)}
+        for n in heavy:                                      # the supply path: short, although only two or three parts are on it (plan-fix v1.7)
+            if n in self.nets and len(self.nets[n]) <= 6 and n not in self.rf:
+                self.weight[n] = max(self.weight[n], 2.5)
         for n, k in kinds.items():
             self.weight[n] = {"high_current": 1.5, "sensitive": 2.0, "slow": 0.4}.get(k, self.weight[n])
         self.near = {}                                       # ref -> [(other ref, pad index of it or None, weight)]
@@ -109,6 +155,14 @@ class Placer:
                 k = next((j for j, q in enumerate(self.P[to]["geo"][0][1]) if num and q[0] == num), None)
                 self.near.setdefault(h["ref"], []).append((to, k, i))
                 self.weight[f"~{i}"] = 4.0
+        table = {r: (p["value"], p["module"], {q[0]: q[1] for q in p["geo"][0][1]}) for r, p in self.P.items()}
+        self.guard = guards(table, [r for r in self.order if kind(r) == "J" and p_conn(self.P[r])], {"3V3"})
+        for i, (r, (c, net)) in enumerate(self.guard.items()):      # surge and ESD parts stand right behind their connector
+            if self.P[r]["fixed"] or r in self.near:
+                continue
+            k = next(j for j, q in enumerate(self.P[c]["geo"][0][1]) if q[1] == net)
+            self.near[r] = [(c, k, 1000 + i)]
+            self.weight[f"~{1000 + i}"] = 9.0
         self.low = {r for r in self.order if self.goes_low(r)}   # parts for the bottom side
         for r in self.low:
             self.P[r]["high"], self.P[r]["geo"] = self.P[r]["geo"], self.P[r]["low"]
@@ -192,17 +246,24 @@ class Placer:
         return {q[1] for q in self.P[ref]["geo"][0][1] if q[1]}
 
     def rf_nets(self):
-        """Nets reached from a coax connector or antenna through small L, C and R only."""
-        out = set()
+        """Nets reached from a coax connector or antenna, or from any inductor of some nH, through small L, C and R only. So the lines
+        between a radio and its amplifier count too (plan-fix v1.7); a net with 1 nF or more to ground is a supply, not a signal."""
+        out, fed = set(), set()
+        for r, p in self.P.items():
+            ns = self.part_nets(r)
+            if kind(r) == "C" and any(GND.match(n) for n in ns) and farad(p["value"]) >= 0.9e-9:
+                fed |= {n for n in ns if not GND.match(n)}
         front = [n for r, p in self.P.items() if p["lib"].startswith(("Connector_Coaxial", "RF_Antenna"))
                  for n in self.part_nets(r) if not GND.match(n)]
+        front += [n for r, p in self.P.items() if kind(r) == "L" and re.match(r"\s*[\d.]+\s*nH", str(p["value"]), re.I)
+                  for n in self.part_nets(r) if not GND.match(n)]
         while front:
             n = front.pop()
-            if n in out or n in self.power or len(self.nets[n]) > 9:
+            if n in out or n in self.power or n in fed or len(self.nets[n]) > 9:
                 continue
             out.add(n)
             for r in self.nets[n]:
-                if kind(r) in ("L", "C", "R", "FL"):
+                if kind(r) in ("L", "C", "FL") or kind(r) == "R" and ohm(self.P[r]["value"]) <= 330:
                     front += [m for m in self.part_nets(r) if not GND.match(m) and m not in out]
         return out
 
@@ -251,7 +312,8 @@ class Placer:
 
     def clusters(self):
         """[[refs]], main IC first. Edge connectors and fixed parts are not in any cluster."""
-        free = [r for r in self.order if not self.is_edge(r) and not self.P[r]["fixed"]]
+        alone = {r for r in self.guard if r in self.near and self.near[r][0][2] >= 1000 and kind(r) not in ("U", "IC")}      # goes to its connector, not to a chip
+        free = [r for r in sorted(self.order, key=lambda r: self.seq[r]) if not self.is_edge(r) and not self.P[r]["fixed"] and r not in alone]
         mods = {}
         for r in free:
             mods.setdefault(self.P[r]["module"], []).append(r)
@@ -300,7 +362,8 @@ class Placer:
                 before = [s for s in cand if idx[s] < idx[r]]
                 own[r] = own[before[-1] if before else cand[0]]
             for s in dict.fromkeys(own[s] for s in seeds):
-                out.append([s] + [r for r in rs if own[r] == s and r != s])
+                out.append([s] + sorted((r for r in rs if own[r] == s and r != s), key=lambda r: (self.P[r]["module"], ref_key(r))))
+        out += [[r] for r in self.order if r in alone]
         home = {r: c for c in out for r in c}
         for r, hs in self.near.items():                       # a part wanted at another group's chip moves to that group
             to = hs[0][0]
@@ -791,6 +854,7 @@ class Placer:
         body = {r: self.rect(r) for r in top}
         mid = {r: self.core(r) for r in top}
 
+        cross = [3.0]
         def total():
             c, flat = 0.0, []
             for k, v in links.items():
@@ -807,7 +871,7 @@ class Placer:
                 for m, _, u, _, v in flat[:i]:
                     if m != n and max(u[0], v[0]) > x0 and min(u[0], v[0]) < x1 and max(u[1], v[1]) > y0 and min(u[1], v[1]) < y1 \
                             and self._meet(p, q, u, v):
-                        c += 3.0
+                        c += cross[0] if m in self.rf and n in self.rf else 3.0      # radio lines have one layer only (plan-fix v1.7)
             for r, to, k, h in wishes:
                 a, b = self.pos[r], self.pads(to)[k][2:4] if k is not None else self.pos[to]
                 c += 4.0 * math.hypot(a[0] - b[0], a[1] - b[1])
@@ -853,8 +917,15 @@ class Placer:
         best, keep = now, {r: self.pos[r] for r in refs}
         first = now
         big = [r for r in free if self.area(r) > 6] or free
+        radio = sum(1 for r in free if self.rf & self.part_nets(r)) > 6
+        rise = {int(0.4 * steps): 8.0, int(0.6 * steps): 25.0, int(0.75 * steps): 60.0, int(0.9 * steps): 200.0} if radio else {}
+        hot = 20.0 if radio else 5.0
         for s in range(steps):
-            T = 5.0 * (0.05 / 5.0) ** (s / steps)
+            if s in rise:                                       # first find the arrangement, then get the radio lines apart
+                cross[0] = rise[s]
+                now = total()
+                best, keep = now, {a: self.pos[a] for a in refs}
+            T = hot * (0.05 / hot) ** (s / steps)
             r = rng.choice(free if rng.random() < 0.7 else big)
             x, y, rot = self.pos[r]
             m = rng.random()
@@ -869,10 +940,10 @@ class Placer:
                 new = {r: (b[0], b[1], a[2]), o: (a[0], a[1], b[2])}
             elif m < 0.75 and of[r]:                        # next to, or in line with, a pad it connects to
                 k = rng.choice(of[r])
-                mine = [i for a, i in nets[k] if a == r]
+                own = [i for a, i in nets[k] if a == r]              # not "mine": total() reads that one, and lost the crossings by it (plan-fix v1.7)
                 other = [(a, i) for a, i in nets[k] if a != r]
                 turn = rng.choice([rot] + [(rot + t) % 360 for t in turns])
-                q = self.P[r]["geo"][turn][1][rng.choice(mine)]
+                q = self.P[r]["geo"][turn][1][rng.choice(own)]
                 a, i = rng.choice(other)
                 t = self.pads(a)[i]
                 if rng.random() < 0.5:                      # slide in line
@@ -920,13 +991,14 @@ class Placer:
 
     def polish_all(self, groups, tries=3):
         """groups = [{ref: pos}], main part first. Every group is polished `tries` times from different seeds; the best one counts."""
-        jobs = sorted(((len(g), i, t) for i, g in enumerate(groups) for t in range(tries) if len(g) > 2), reverse=True)
+        radio = {i for i, g in enumerate(groups) if sum(1 for r in g if self.rf & self.part_nets(r)) > 6}      # these get more tries and more time (v1.7)
+        jobs = sorted(((len(g), i, t) for i, g in enumerate(groups) for t in range(2 * tries if i in radio else tries) if len(g) > 2), reverse=True)
 
         def one(j):
             _, i, t = jobs[j]
             g = groups[i]
             self.pos = dict(g)
-            got = self.polish(list(g), 3000 + 600 * min(len(g), 50), seed=100 * i + t)
+            got = self.polish(list(g), (2 if i in radio else 1) * (3000 + 600 * min(len(g), 50)), seed=100 * i + t)
             return [i, got[0], got[1], {r: self.pos[r] for r in g}] if got else None
         best = {}
         for got in self.spread(one, len(jobs)):
@@ -1021,7 +1093,17 @@ class Placer:
         for i, it in enumerate(items):
             for n in it["forms"][0][1]:
                 used.setdefault(n, []).append(i)
-        used = {n: v for n, v in used.items() if len(v) > 1}
+        pegs = {}                                                   # what already stands (placement table, holes) pulls too (plan-fix v1.7)
+        for r, p in self.P.items():
+            if p["fixed"] and kind(r) != "MH":
+                for q in self.pads(r, p["fixed"]):
+                    if q[1] and self.weight[q[1]] and q[1] in used:
+                        pegs.setdefault(q[1], {}).setdefault(r, []).append((q[2], q[3]))
+                for n, x, y in self.near_marks(r, p["fixed"]):
+                    if n in used:
+                        pegs.setdefault(n, {}).setdefault(r, []).append((x, y))
+        pegs = {n: [(sum(a for a, _ in v) / len(v), sum(b for _, b in v) / len(v)) for v in by.values()] for n, by in pegs.items()}
+        used = {n: v for n, v in used.items() if len(v) + len(pegs.get(n, ())) > 1}
         for it in items:
             it["nets"] = [n for n in it["forms"][0][1] if n in used]
         N, W, H = len(items), self.W, self.H
@@ -1045,8 +1127,8 @@ class Placer:
                     for i in p + q:
                         linked.setdefault(i, set()).add((min(p, q), max(p, q)))
         linked = {i: sorted(v) for i, v in linked.items()}
-        feed = {n for n in used if n in self.power and len(self.nets[n]) <= 4 and any(self.is_edge(r) for r in self.nets[n])}   # power in: fuse at its connector
-        gain = {n: 3.5 if n in self.rf else (8.0 if nest else 5.0) if n in feed else 1.0 for n in used}      # RF links between groups count most
+        feed = {n for n in used if n in self.power and len(self.nets[n]) <= 4 and any(self.is_edge(r) or self.P[r]["fixed"] and p_conn(self.P[r]) for r in self.nets[n])}   # power in: fuse at its connector
+        gain = {n: 3.5 if n in self.rf else (8.0 if nest else 5.0) if n in feed else 4.0 if n in self.path else 1.0 for n in used}      # RF links between groups count most
         inset = 9.0
         socks = [i for i, it in enumerate(items) if it["coax"] and all(SMALL_COAX.search(self.P[r]["fp"]) for r in it["refs"])]
         room10 = 10.0 if min(W, H) >= 65 else 8.5                    # mm between two sockets, a little less on a very small board
@@ -1069,6 +1151,9 @@ class Placer:
                     f = items[i]["forms"][st[i][0]][1][n]
                     xs.append(f[0] + st[i][1])
                     ys.append(f[1] + st[i][2])
+                for x, y in pegs.get(n, ()):
+                    xs.append(x)
+                    ys.append(y)
                 return gain[n] * self.weight[n] * (max(xs) - min(xs) + max(ys) - min(ys))
             def meet(b, m, o, w):
                 """Area in mm2 on which the parts of two blocks (box, mask) really meet, on either side of the board."""

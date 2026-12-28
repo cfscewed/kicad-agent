@@ -57,7 +57,7 @@ def fill(spec, call_tool, log=lambda *_: None):
         if SKIP.search(" ".join(_key(p))) or str(p.get("symbol", "")).startswith("Mechanical:") \
                 or str(p.get("ref", "")).startswith(("#", "FID", "MH", "TP")):
             continue
-        if p.get("mpn") and p.get("manufacturer"):
+        if p.get("mpn") and p.get("manufacturer") or re.match(r"(DNP|DNF|not fitted)\b", str(p.get("value", "")), re.I):
             continue
         groups.setdefault(_key(p), []).append(p)
     if not groups:
@@ -86,6 +86,8 @@ def fill(spec, call_tool, log=lambda *_: None):
     for i, (k, parts) in enumerate(groups.items()):
         r = by_key.get(str(i)) or {}
         refs = ",".join(p.get("ref", "?") for p in parts)
+        if re.search(r"C0G|NP0", k[0], re.I) and re.search(r"X[5-8][RST]|Y5V|Z5U", str(r.get("mpn") or ""), re.I):      # plan-fix v1.7: an X7R part is no C0G part
+            r = {"why": [f"{r['mpn']} is not C0G"]}
         if r.get("mpn"):
             for p in parts:
                 p["mpn"], p["manufacturer"] = r["mpn"], r.get("mfr", "")

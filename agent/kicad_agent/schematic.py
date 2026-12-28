@@ -500,7 +500,8 @@ def _label(kind, net, x, y, pin_angle):
 
 
 def _symbol_instance(lib_id, ref, value, fp, x0, y0, pins, project, path, in_bom=True, extra=None):
-    bom = "yes" if in_bom else "no"
+    dnp = "yes" if re.match(r"(DNP|DNF|not fitted)\b", str(value), re.I) else "no"      # plan-fix v1.7: not fitted, not in the BOM
+    bom = "yes" if in_bom and dnp == "no" else "no"
     hide = " (hide yes)" if ref.startswith("#") else ""
 
     def prop(name, text, dy):
@@ -512,7 +513,7 @@ def _symbol_instance(lib_id, ref, value, fp, x0, y0, pins, project, path, in_bom
 
     out = [
         f'  (symbol (lib_id {_q(lib_id)}) (at {x0} {y0} 0) (unit 1)',
-        f"    (exclude_from_sim no) (in_bom {bom}) (on_board yes) (dnp no)",
+        f"    (exclude_from_sim no) (in_bom {bom}) (on_board yes) (dnp {dnp})",
         f"    (uuid {_q(_uid())})",
         prop("Reference", ref, -5.08),
         prop("Value", value, 5.08),

@@ -12,7 +12,7 @@ REPO="${GITHUB_REPOSITORY:-${FORGEJO_REPOSITORY:-local/repo}}"
 SHA="${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo nogit)}"
 echo "# KiCad build - $REPO @ ${SHA:0:8}" > "$SUMMARY"
 echo "$(date '+%F %T') · $(kicad-cli version)" >> "$SUMMARY"
-overall=0
+overall=0; notready=""
 
 run() {  # run <label> <cmd...>  - logs, never aborts the script
   local label="$1"; shift
@@ -53,6 +53,15 @@ for pro in "${PROJECTS[@]}"; do
     rc=$?
     if [[ $rc -eq 0 ]]; then echo "  - DRC (+ schematic parity): PASS" >> "$SUMMARY"
     else echo "  - DRC (+ schematic parity): **FAIL** - drc.rpt" >> "$SUMMARY"; [[ " $FAIL_ON " == *" drc "* ]] && overall=1; fi
+    # kicad-ci v4: a board with open connections, shorts or copper at the edge is never a PASS, whatever FAIL_ON says
+    why=""
+    for k in "unconnected_items:open connections" "shorting_items:short circuits" "tracks_crossing:crossing tracks" \
+             "items_not_allowed:tracks or vias in a keep-out area" "copper_edge_clearance:copper too close to the board edge"; do
+      n=$(grep -c "^\[${k%%:*}\]" "$out/drc.rpt" 2>/dev/null) || true
+      [[ "${n:-0}" -gt 0 ]] && why+="${why:+, }$n ${k#*:}"
+    done
+    [[ -f "$out/drc.rpt" ]] || why="the rule check did not run"
+    if [[ -n "$why" ]]; then echo "  - **NOT READY TO ORDER**: $why" >> "$SUMMARY"; notready+="${notready:+; }$name: $why"; fi
     run "Gerbers (board plot settings)" kicad-cli pcb export gerbers --board-plot-params -o "$out/gerbers/" "$pcb"
     run "Drill (Excellon + map)" kicad-cli pcb export drill --format excellon --generate-map --map-format pdf -o "$out/gerbers/" "$pcb"
     (cd "$out/gerbers" && zip -q -r "../${name}-fab.zip" .) && echo "  - Fab zip: ${name}-fab.zip" >> "$SUMMARY"
@@ -79,7 +88,8 @@ for pro in "${PROJECTS[@]}"; do
   echo "::endgroup::"
 done
 
-if [[ $overall -eq 0 ]]; then echo -e "\nRESULT: PASS" >> "$SUMMARY"; else echo -e "\nRESULT: FAIL (checks: $FAIL_ON)" >> "$SUMMARY"; fi
+if [[ -n "$notready" ]]; then echo -e "\nRESULT: NOT READY ($notready)" >> "$SUMMARY"
+elif [[ $overall -eq 0 ]]; then echo -e "\nRESULT: PASS" >> "$SUMMARY"; else echo -e "\nRESULT: FAIL (checks: $FAIL_ON)" >> "$SUMMARY"; fi
 cat "$SUMMARY"
 if [[ -d /nas-outputs ]]; then
   dest="/nas-outputs/$REPO/$(date '+%Y-%m-%d_%H%M')_${SHA:0:8}"

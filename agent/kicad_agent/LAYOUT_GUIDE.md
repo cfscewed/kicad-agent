@@ -26,9 +26,11 @@ routing only follows it.
 - Crystal or oscillator to its chip: under 3 mm, right at the clock pins, its capacitors and series parts beside it. It is the FIRST part
   placed at a chip; everything else goes round it. The program does this; never plan a change that takes that place away.
 - Converter chip to inductor, input capacitor and output capacitor: under 6 mm. This loop is the noisiest one on the board.
-- Matching parts of one RF chain: under 6 mm from one to the next. The 50 ohm line from one RF block to the next: under 25 mm.
+- Matching parts of one RF chain: under 6 mm from one to the next. The 50 ohm line from one RF block to the next: under 10 mm,
+  so a radio, its matching parts and its amplifier stand directly beside each other.
 - Round a chip with many pins keep 3 mm free of buttons, LEDs and other parts that do not have to be there: its pins need that room to fan out.
-- Protection diode: right behind the connector it protects, before anything else.
+- Protection diode, ESD chip: right behind the connector it protects (under 10 mm), before anything else.
+- Each converter has its own input capacitor within 4 mm of its supply pin. Capacitors of another converter on the same supply do not count.
 - Fuse and input MOSFETs: beside the power connector.
 
 ## Turning parts
@@ -79,6 +81,9 @@ routing only follows it.
 - `top` and `bottom`: small two-pin parts that must be on that side.
 
 ## Reading the measurements
+- `polarity`: a connector is reversed. No layout can repair that: say it in `why`, the two pins must be swapped in the brief.
+- `input_cap`, `protection`, `rf`: these make a board fail. Repair them before anything else.
+- `high_current`, `thin_supply`: bring the parts on that supply closer together. Name the net in `nets` as "high_current".
 - Take the finding with the most points first. Ask why the part ended up there. Usually its block is on the wrong side of the
   other block, or a net was not marked as important.
 - Change a few things at a time. Never ask for the same part to be near two places that are far apart. A matching part belongs to the

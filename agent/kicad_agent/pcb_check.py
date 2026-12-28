@@ -8,11 +8,14 @@ import re
 
 import pcbnew
 
+from pcb_placer import guards
+
 GND = re.compile(r"^(A|D|P|S)?GND\w*$", re.I)
 WEIGHT = {"side": 40, "outside": 60, "edge": 25, "clock": 12, "switching": 12, "rf": 10, "decoupling": 5, "far": 4,
           "high_current": 5, "width": 5, "under_chip": 3, "exit45": 2, "unrouted": 10, "via_under_part": 3, "wish": 6,
           "turn": 8, "antenna_gap": 6, "rf_layer": 10, "switch_via": 8, "jagged": 2, "fiducials": 10, "header_edge": 10,
-          "copy_layout": 15, "antenna_edge": 25, "crystal": 15, "area": 20}
+          "copy_layout": 15, "antenna_edge": 25, "crystal": 15, "area": 20,
+          "protection": 15, "input_cap": 20, "no_cap": 5, "polarity": 200, "edge_via": 10, "rf_width": 8, "thin_supply": 8}
 
 
 def mm(v):
@@ -24,6 +27,7 @@ class Board:
         self.b, self.o, self.w, self.h = board, origin, width, height
         self.power, self.rf, self.heavy, self.clock = {n for n in power if not GND.match(n)}, set(rf), set(heavy), set(clock)
         self.part = {p["ref"]: p for p in spec.get("parts") or []}
+        self.seq = {r: i for i, r in enumerate(self.part)}           # order of the brief: a capacitor is listed after its chip
         self.fp = {f.GetReference(): f for f in board.GetFootprints() if f.GetReference() in self.part}
         self.pads, self.nets = {}, {}
         for ref, f in self.fp.items():
@@ -113,19 +117,39 @@ class Board:
                 self.add("antenna_edge", "antenna connectors are not evenly spaced: " + ", ".join(r for _, r in at) + " stand "
                          + " / ".join(f"{s:.1f}" for s in steps) + " mm apart", 1, 0, coax)
         self.copies(twins or {})
+        self.polarity()
+        self.protection(is_connector)
+        served = {}                                                  # (chip, supply net) -> its capacitors
+        convert = {p["ref"] for n in self.heavy for p in self.nets.get(n, []) if p["ref"][0] == "U" and n not in self.power
+                   and any(q["ref"][0] == "L" and len(self.pads[q["ref"]]) == 2 and not re.search(r"\d\s*nH", str(self.part[q["ref"]].get("value", ""))) for q in self.nets[n])}
         for ref in self.fp:
             ps = self.pads[ref]
             nets = {p["net"] for p in ps if p["net"]}
             if ref[0] == "C" and len(ps) == 2 and any(GND.match(n) for n in nets) and nets & self.power and not nets & self.rf:
                 q = next(p for p in ps if p["net"] in self.power)
                 near = [(self.gap(q, p), p) for p in self.nets[q["net"]] if self.chip(p["ref"]) and self.module(p["ref"]) == self.module(ref)]
+                mine = [p["ref"] for _, p in near if p["ref"][0] == "U" and self.seq[p["ref"]] < self.seq[ref]]
+                if mine:                                             # not just any chip on this rail: the one it is listed with
+                    own = max(mine, key=self.seq.get)
+                    near = [t for t in near if t[1]["ref"] == own]
+                    served.setdefault((own, q["net"]), []).append(q)
                 if near:
                     d, p = min(near, key=lambda t: t[0])
                     small = re.search(r"_(0201|0402)_", self.part[ref].get("footprint", ""))
                     want = 3.0 if small else 8.0
-                    if d > want:
+                    if p["ref"] in convert and d > 4.0:
+                        first = all(self.gap(o, p) > 4.0 for o in self.nets[q["net"]] if o["ref"][0] == "C" and self.gnd_cap(o["ref"]))
+                        self.add("input_cap" if first else "decoupling", f"{ref} is {d:.1f} mm from pin {p['ref']}.{p['num']} ({q['net']}) of its switching "
+                                 "converter; the loop of input capacitor and chip must be small", d, 4.0, [ref, p["ref"]], q["net"])
+                    elif d > want:
                         self.add("decoupling", f"{ref} is {d:.1f} mm from supply pin {p['ref']}.{p['num']} ({q['net']})", d, want,
                                  [ref, p["ref"]], q["net"])
+        for (u, net), caps in served.items():                        # as many capacitors as pins: every pin gets one
+            pins = [p for p in self.pads[u] if p["net"] == net and min(p["r"][2] - p["r"][0], p["r"][3] - p["r"][1]) < 1.2]
+            if len(self.pads[u]) >= 16 and len(caps) >= len(pins) > 1:
+                bare = [p["num"] for p in pins if min(self.gap(p, c) for c in caps) > 5.0]
+                if bare:
+                    self.add("no_cap", f"{u}: supply pins {', '.join(bare)} ({net}) have no capacitor within 5 mm", len(bare), 1, [u], net)
         self.crystals()
         entry = {n for n in self.power if 1 < len({p["ref"] for p in self.nets.get(n, []) if not p["ref"].startswith("TP")}) <= 4
                  and any(is_connector(self.fp[p["ref"]]) for p in self.nets[n])}        # from the power connector to its fuse
@@ -141,11 +165,11 @@ class Board:
                     if any(is_connector(self.fp[x["ref"]]) for x in (a, b)):
                         lim = 20.0 if rule == "high_current" else 40.0
                     elif rule == "rf" and self.module(a["ref"]) != self.module(b["ref"]):
-                        lim = 25.0                               # a 50 ohm line between two blocks
+                        lim = 10.0                               # a 50 ohm line between two blocks
                     if d > lim:
                         self.add(rule, f"{net}: {a['ref']} and {b['ref']} are {d:.1f} mm apart", d, lim, [a["ref"], b["ref"]], net)
         for ref in self.fp:                                          # converters: chip, inductor and capacitors in one small loop
-            if ref[0] != "L" or len(self.pads[ref]) != 2:
+            if ref[0] != "L" or len(self.pads[ref]) != 2 or re.search(r"\d\s*nH", str(self.part[ref].get("value", ""))):
                 continue
             for q in self.pads[ref]:
                 chips = [p for p in self.nets.get(q["net"], []) if p["ref"][0] == "U"]
@@ -176,6 +200,36 @@ class Board:
             d = min(self.gap(p, q) for p in self.pads[a] for q in self.pads[to] if not num or q["num"] == num)
             if d > near.get("mm", 4):
                 self.add("wish", f"{a} should be within {near.get('mm', 4)} mm of {pin}, it is {d:.1f} mm away", d, near.get("mm", 4), [a, to])
+
+    def gnd_cap(self, ref):
+        return len(self.pads[ref]) == 2 and any(GND.match(p["net"]) for p in self.pads[ref])
+
+    def polarity(self):
+        """The + and - printed beside a connector or battery footprint must agree with the nets (plan-fix v1.7)."""
+        for ref, f in self.fp.items():
+            if ref[0] not in "JPB" or len(self.pads[ref]) != 2:
+                continue
+            marks = {}
+            for g in f.GraphicalItems():
+                t = g.GetShownText(False).strip() if hasattr(g, "GetShownText") else ""
+                if t in ("+", "-"):
+                    q = g.GetPosition()
+                    x, y = mm(q.x) - self.o[0], mm(q.y) - self.o[1]
+                    marks[t] = min(self.pads[ref], key=lambda p: math.hypot(p["x"] - x, p["y"] - y))
+            bad = [t for t, p in marks.items() if bool(GND.match(p["net"])) != (t == "-") and any(GND.match(q["net"]) for q in self.pads[ref])]
+            if bad:
+                p = marks[bad[0]]
+                self.add("polarity", f"{ref} is REVERSED: the footprint's {bad[0]} is pad {p['num']}, but that pad is on {p['net']}. "
+                         "Swap the two pins in the brief", 1, 0, [ref], p["net"])
+
+    def protection(self, is_connector):
+        """Surge and ESD parts stand right behind the connector they protect (plan-fix v1.7)."""
+        parts = {r: (self.part[r].get("value", ""), self.module(r), {p["num"]: p["net"] for p in self.pads[r]}) for r in self.fp}
+        plugs = [r for r in self.fp if re.match(r"J\d", r) and is_connector(self.fp[r])]
+        for r, (c, net) in guards(parts, plugs, {"3V3"}).items():
+            d = min(self.gap(a, b) for a in self.pads[r] for b in self.pads[c] if a["net"] == b["net"] == net)
+            if d > 10:
+                self.add("protection", f"{r} protects {c} on {net} but stands {d:.0f} mm away; it belongs right behind the connector", d, 10, [r, c], net)
 
     def areas(self, areas, skip):
         """What was asked to go to a corner or side: it starts there, and no other chip or connector stands in between."""
@@ -267,11 +321,14 @@ class Board:
                 self.add("fiducials", f"the fiducials on the {name} are not in an L", 1, 0)
             if n < 3:
                 self.add("fiducials", f"only {n} fiducials on the {name}, want 3 in an L", 1, 0)
+        thin = {}
         for t in self.b.GetTracks():
             net = t.GetNetname()
             if t.GetClass() == "PCB_VIA":
                 p = t.GetPosition()
                 x, y = mm(p.x) - self.o[0], mm(p.y) - self.o[1]
+                if min(x, y, self.w - x, self.h - y) < 0.45:
+                    self.add("edge_via", f"via of {net} on the board edge at {x:.1f},{y:.1f}", 1, 0, [], net)
                 if net in self.switch and net not in off:
                     off[net] = 1
                     self.add("switch_via", f"switch net {net} goes through a via; it belongs on the top layer only", 1, 0, [], net)
@@ -288,9 +345,8 @@ class Board:
                 length[net, t.GetLayer()] = length.get((net, t.GetLayer()), 0) + mm(t.GetLength())
             c = pcbnew.VECTOR2I((a.x + b.x) // 2, (a.y + b.y) // 2)
             covered = any(z.IsOnLayer(t.GetLayer()) and z.HitTestFilledArea(t.GetLayer(), c, 0) for z in pours.get(net, []))
-            if not covered and widths.get(net) and mm(t.GetWidth()) < widths[net] - 0.02 and mm(t.GetLength()) > 3 and net not in seen:
-                seen.add(net)
-                self.add("width", f"{net} has a {mm(t.GetWidth()):.2f} mm track, {mm(t.GetLength()):.0f} mm long", 1, 0, [], net)
+            if not covered and not GND.match(net) and widths.get(net) and mm(t.GetWidth()) < 0.6 * widths[net]:
+                thin[net] = thin.get(net, 0.0) + mm(t.GetLength())
             for r in bodies.get(t.GetLayer(), []):
                 m = ((A[0] + B[0]) / 2, (A[1] + B[1]) / 2)
                 if not GND.match(net) and any(r[0] < p[0] < r[2] and r[1] < p[1] < r[3] for p in (A, B, m)):
@@ -298,6 +354,9 @@ class Board:
                     break
             for s, e in ((A, B), (B, A)):
                 ends.setdefault((round(s[0], 2), round(s[1], 2), t.GetLayer()), []).append((e[0] - s[0], e[1] - s[1]))
+        for net, l in thin.items():                                  # necks of a few mm at the pins are fine
+            if l > 4.0:
+                self.add("rf_width" if net in self.rf else "thin_supply", f"{net}: {l:.0f} mm of its track is much thinner than {widths[net]:g} mm", l, 4.0, [], net)
         for net, l in off.items():
             if net in self.rf and l > 0.5:
                 self.add("rf_layer", f"RF net {net} runs {l:.0f} mm on another layer; it belongs on the top layer", 1, 0, [], net)
