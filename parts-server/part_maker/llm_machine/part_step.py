@@ -48,8 +48,29 @@ def _save(rdir, data):
         pass
 
 
-def _call(call_tool, name, args):
-    raw = call_tool(name, args)
+RETRY_WAITS = (5, 10, 20, 30, 30, 30, 30)        # ~2.5 min: a parts-server restart or a cnat hiccup
+
+
+def _call(call_tool, name, args, sleep=time.sleep, log=None):
+    """One tool call on cnat. Connection problems are retried (the server restarts in ~10 s); after that the
+    error comes back as {'error': ..., 'unreachable': True} instead of killing the design run."""
+    raw, err = None, None
+    for i, wait in enumerate((0,) + RETRY_WAITS):
+        if wait:
+            if log and i == 1:
+                log(f"[parts] can't reach the parts server on cnat ({err}); retrying for up to "
+                    f"{sum(RETRY_WAITS) // 60 + 1} min")
+            sleep(wait)
+        try:
+            raw = call_tool(name, args)
+            break
+        except Exception as e:  # noqa: BLE001 - parts_mcp raises RuntimeError / httpx / anyio errors
+            err = f"{type(e).__name__}: {e}"[:300]
+            if not re.search(r"connect|connection|timed? ?out|refused|reset|unreachable|502|503|504|eof|closed",
+                             err, re.I):
+                return {"error": err}
+    else:
+        return {"error": f"parts server on cnat unreachable: {err}", "unreachable": True}
     try:
         r = json.loads(raw)
     except ValueError:
@@ -57,13 +78,13 @@ def _call(call_tool, name, args):
     return r if isinstance(r, dict) else {"error": str(r)[:300]}
 
 
-def make_one(name, ds_files, call_tool, log, sleep=time.sleep, footprint=""):
+def make_one(name, ds_files, call_tool, log, sleep=time.sleep, footprint="", _again=True):
     args = {"mpn": name, "save": True, "lib": LIB}
     if footprint:
         args["footprint"] = footprint
     if ds_files:
         args["datasheet"] = str(ds_files[0])
-    start = _call(call_tool, "make_part", args)
+    start = _call(call_tool, "make_part", args, sleep=sleep, log=log)
     if start.get("error") or not start.get("job"):
         return {"mpn": name, "status": "failed", "errors": [start.get("error") or f"no job id: {start}"]}
     job, t0 = start["job"], time.time()
@@ -71,11 +92,14 @@ def make_one(name, ds_files, call_tool, log, sleep=time.sleep, footprint=""):
     log(f"[parts] making {name}: job {job} on cnat")
     while time.time() - t0 < JOB_TIMEOUT_S:
         sleep(POLL_S)
-        st = _call(call_tool, "make_part_status", {"job": job})
+        st = _call(call_tool, "make_part_status", {"job": job}, sleep=sleep, log=log)
         if st.get("error"):
             return {"mpn": name, "status": "failed", "errors": [st["error"]]}
         if st.get("status") == "done":
             res = st.get("result") or {"mpn": name, "status": "failed", "errors": ["job finished without a result"]}
+            if _again and any("server restarted while the job ran" in e for e in res.get("errors") or []):
+                log(f"[parts] {name}: the parts server restarted during the job - starting it again")
+                return make_one(name, ds_files, call_tool, log, sleep, footprint, _again=False)
             res["job"] = job
             return res
     return {"mpn": name, "status": "failed", "errors": [f"job {job} still running after {JOB_TIMEOUT_S} s"]}
@@ -691,6 +715,9 @@ def validate_lookup(name, res):
         return res
     if symbol_matches(name, sym.split(":", 1)[1]):
         return res
+    from . import brief_plan                               # plan-fix v1.6.5: the brief's parts table decides, also when it
+    if brief_plan.table_symbol(name) == sym:               # draws a chip without a library symbol as a plain Conn_01xNN
+        return res
     return ("missing", "", f"library symbol {sym} is a different part or package")
 
 
@@ -700,6 +727,7 @@ def validate_lookup(name, res):
 # checked against DigiKey's parameters by code) for real in-stock parts, prefers one already in the libraries, else
 # makes the best candidates in turn until one passes every check. The model never picks or invents the part.
 PICK_TRIES = int(os.environ.get("KICAD_AGENT_PICK_TRIES", "3"))
+LIB_MARGIN = 6.0           # score points (about $3, or a non-sync part) a library part may lose by and still be reused
 DEFAULT_IOUT = 1.0
 _KIND_RE = re.compile(r"\b(buck[\s\-]*boost|buck|step[\s\-]*down|boost|step[\s\-]*up|ldo|linear\s+regulator)\b", re.I)
 _V_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d+(?:\.\d+)?)\s?V(\d+)?(?![A-Za-z_])")
@@ -784,6 +812,9 @@ def module_needs(m, vin_hint=None):
                 start = cut + 1
         clauses.append(c[start:])
     clauses = [re.sub(r"^(?:and|then|plus)\s+", "", c.strip(" ,"), flags=re.I) for c in clauses if _KIND_RE.search(c)]
+    clauses = [re.sub(r"^[A-Za-z][\w /&-]{0,24}:\s*(?=.*" + _KIND_RE.pattern[2:-2] + ")", "", c, flags=re.I)
+               for c in clauses]                            # 'Power: 80V Sync Buck 5V 2A' -> '80V Sync Buck 5V 2A'
+
     if not clauses:                                    # the module name says it: '80V-SYNC-BUCK-5V-2A'
         nm = (m.get("name") or "").replace("-", " ").replace("_", " ")
         nm = re.sub(r"(\d)\s+(\d)", r"\1.\2", nm)          # '3 3V' would be odd; keep '3V3'
@@ -855,7 +886,7 @@ def pick_parts(p, idea, rdir, log, call_tool, lookup, forget, sleep=time.sleep, 
             if rem.startswith("="):
                 cands.append({"mpn": rem[1:], "why": ["your earlier pick"], "remembered": True})
             r = _call(call_tool, "find_parts", {"kind": need["kind"], "vin_max": need["vin_max"], "vout": need["vout"],
-                                                "iout": need["iout"], "sync": need["sync"], "n": 8})
+                                                "iout": need["iout"], "sync": need["sync"], "n": 8}, sleep=sleep, log=log)
             if r.get("error"):
                 log(f"[pick] DigiKey search failed: {r['error'][:200]}")
                 if not cands:
@@ -882,6 +913,9 @@ def pick_parts(p, idea, rdir, log, call_tool, lookup, forget, sleep=time.sleep, 
                                 + (f" ({how})" if how else "") + " - name the part in the prompt")
                 continue
             inlib = [c for c in final if lookup(c["mpn"])[0] == "exact"]
+            best = min((c["score"] for c in final if c.get("score") is not None), default=None)
+            inlib = [c for c in inlib if c.get("remembered") or best is None or c.get("score") is None
+                     or c["score"] <= best + LIB_MARGIN]   # reuse a library part only if it's nearly as good a fit
             order = (inlib[:1] if inlib else []) + [c for c in final if c not in inlib][:PICK_TRIES]
             chosen, tried = None, []
             for c in order:

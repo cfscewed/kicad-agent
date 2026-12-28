@@ -24,6 +24,17 @@ fi
 if [ -d "$K" ]; then
   BK="$AG/backups/repo-install-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$BK"
   cp -a "$K" "$BK/"; for f in run.py rebuild_pcb.py; do if [ -f "$AG/$f" ]; then cp -p "$AG/$f" "$BK/"; fi; done
+  RB="$AG/rollback_repo_install.sh"                 # undoes the newest install
+  {
+    echo '#!/usr/bin/env bash'
+    echo '# Puts the agent code from before the last repo install back. Settings, my_layout_rules.md and runs/ stay as they are.'
+    echo 'set -e'
+    echo "[ -f \"$BK/kicad_agent/planner.py\" ] || { echo \"The backup $BK is gone. Nothing changed.\"; exit 1; }"
+    echo "mv \"$K\" \"$BK/replaced_kicad_agent\"; cp -a \"$BK/kicad_agent\" \"$K\""
+    for f in run.py rebuild_pcb.py; do if [ -f "$BK/$f" ]; then echo "cp -p \"$BK/$f\" \"$AG/$f\""; fi; done
+    echo "rm -f \"$RB\"; echo \"Agent code restored from $BK\""
+  } > "$RB"
+  chmod +x "$RB"
   echo "Backup of the old code: $BK"
 fi
 mkdir -p "$K" "$AG/tools"
@@ -33,3 +44,4 @@ cp "$HERE/run.py" "$HERE/rebuild_pcb.py" "$HERE/sample_spec.json" "$AG/"; cp "$H
 mkdir -p "$CFG"; chmod 700 "$CFG"
 for f in machines.env parts.env forgejo.env nas.cred; do [ -f "$CFG/$f" ] || echo "Still needed: $CFG/$f (see config/$f.example)"; done
 echo "Installed the KiCad agent in $AG."
+if [ -f "$AG/rollback_repo_install.sh" ]; then echo "Undo: bash $AG/rollback_repo_install.sh"; fi

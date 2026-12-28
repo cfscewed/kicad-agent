@@ -37,7 +37,8 @@ On LLM-Machine:
 bash ~/kicad-agent-new/install.sh
 ```
 
-The installer checks that the new code imports, backs up the old code and keeps your settings.
+The installer checks that the new code imports, backs up the old code and keeps your settings. To undo the last install, run
+`bash ~/kicad-agent/rollback_repo_install.sh`.
 On a machine that never had the agent, also:
 
 1. Copy the four files in `agent/config/` to `~/.config/kicad-agent/` without `.example`, fill them in, `chmod 600` them.

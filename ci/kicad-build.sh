@@ -89,7 +89,7 @@ for pro in "${PROJECTS[@]}"; do
 done
 
 if [[ -n "$notready" ]]; then echo -e "\nRESULT: NOT READY ($notready)" >> "$SUMMARY"
-elif [[ $overall -eq 0 ]]; then echo -e "\nRESULT: PASS" >> "$SUMMARY"; else echo -e "\nRESULT: FAIL (checks: $FAIL_ON)" >> "$SUMMARY"; fi
+elif ! grep -qF "**FAIL**" "$SUMMARY"; then echo -e "\nRESULT: PASS" >> "$SUMMARY"; else echo -e "\nRESULT: FAIL (see ERC and DRC above)" >> "$SUMMARY"; fi
 cat "$SUMMARY"
 if [[ -d /nas-outputs ]]; then
   dest="/nas-outputs/$REPO/$(date '+%Y-%m-%d_%H%M')_${SHA:0:8}"
