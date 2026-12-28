@@ -329,6 +329,7 @@ def run_tool(name: str, args: dict) -> str:
         problems = save_gate(spec)
         if problems:
             return json.dumps({"error": "not saved: " + "; ".join(problems)})
+        from .progress import say as _say   # plan-fix v1.9
         try:   # bom_pn v1: MFG PN + manufacturer from DigiKey before the schematic is written
             from .bom_pn_client import fill as _bom_fill
             _bom_note = _bom_fill(spec, call_parts_tool, lambda m: print(m, file=sys.stderr, flush=True))
@@ -338,6 +339,7 @@ def run_tool(name: str, args: dict) -> str:
             print(f"[bom] skipped: {_e}", file=sys.stderr, flush=True)
         from .schematic import write_schematic
         from .core import LOCAL_STAGE
+        _say("schematic", f"drawing {len(spec.get('parts') or [])} parts")
         write_schematic(spec, LOCAL_STAGE / spec["name"])
         for _fn, _txt in EXTRA_OUTPUT_FILES.items():   # part_maker v1.2: generated-parts report
             (LOCAL_STAGE / spec["name"] / _fn).write_text(_txt, encoding="utf-8")
@@ -348,6 +350,7 @@ def run_tool(name: str, args: dict) -> str:
                 pcb_note = make_pcb(spec, LOCAL_STAGE / spec["name"])
             except Exception as e:  # the schematic is still saved
                 pcb_note = f"PCB build failed: {str(e)[:400]}"
+        _say("save", f"copying {spec['name']} to the NAS and Forgejo")
         report = save_project(spec)
         if _rules:   # agent-rules v1
             return json.dumps({"saved_to": report, "pcb": pcb_note, "rules": _rules[:30]})

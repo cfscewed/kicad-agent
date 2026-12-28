@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build every KiCad project in the repo: ERC, DRC, schematic PDF, BOM, Gerbers + drill, fab zip,
-# pick-and-place, JLCPCB BOM + CPL (.xlsx), STEP, PCB PDF, renders. Writes ./outputs/<project>/ and SUMMARY.md.
+# PNP (pick-and-place, .xlsx + .csv), STEP, PCB PDF, renders. Writes ./outputs/<project>/ and SUMMARY.md.
 # If /nas-outputs is mounted (runner volume), also copies to /nas-outputs/<owner>/<repo>/<YYYY-MM-DD_HHMM>_<sha>/.
 #   FAIL_ON="erc drc"   which checks fail the job (default both; set FAIL_ON="" to never fail)
 set -uo pipefail
@@ -26,7 +26,7 @@ mapfile -t PROJECTS < <(find . -name '*.kicad_pro' -not -path './outputs/*' -not
 for pro in "${PROJECTS[@]}"; do
   dir=$(dirname "$pro"); name=$(basename "$pro" .kicad_pro)
   sch="$dir/$name.kicad_sch"; pcb="$dir/$name.kicad_pcb"
-  out="$OUT_ROOT/$name"; mkdir -p "$out/gerbers"; LOG="$out/build.log"; : > "$LOG"
+  out="$OUT_ROOT/$name"; mkdir -p "$out/gerbers"; LOG="$out/build.log"; : > "$LOG"; TMP=$(mktemp -d)
   echo -e "\n## $name\n" >> "$SUMMARY"
   echo "::group::$name"
 
@@ -36,16 +36,11 @@ for pro in "${PROJECTS[@]}"; do
     if [[ $rc -eq 0 ]]; then echo "  - ERC: PASS" >> "$SUMMARY"
     else echo "  - ERC: **FAIL** ($errs errors) - erc.rpt" >> "$SUMMARY"; [[ " $FAIL_ON " == *" erc "* ]] && overall=1; fi
     run "Schematic PDF" kicad-cli sch export pdf -o "$out/schematic.pdf" "$sch"
-    run "BOM (CSV)" kicad-cli sch export bom -o "$out/bom.csv" --group-by Value,Footprint \
-        --fields 'Reference,Value,Footprint,${QUANTITY},${DNP},MPN,Manufacturer,Datasheet' \
-        --labels 'Reference,Value,Footprint,Qty,DNP,MPN,Manufacturer,Datasheet' "$sch" \
-      || run "BOM (CSV, default fields)" kicad-cli sch export bom -o "$out/bom.csv" "$sch"
-    [[ -f "$out/bom.csv" ]] && run "BOM (Excel)" bom2xlsx "$out/bom.csv" "$out/BOM.xlsx" "$name" "$sch"
     run "Netlist" kicad-cli sch export netlist -o "$out/$name.net" "$sch"
-    # kicad-ci-jlc v1/v3: JLCPCB BOM (Comment | Designator | Footprint | Manufacturer | MFG PN | JLCPCB Part #) from the MPN / Manufacturer / LCSC fields
-    run "BOM (JLCPCB CSV)" kicad-cli sch export bom -o "$out/bom-jlc.csv" --group-by '' --ref-range-delimiter '' \
+    # kicad-ci v4.2: one BOM, <name>-BOM.xlsx + .csv (Comment | Designator | Footprint | Manufacturer | MFG PN | LCSC Part # | Qty)
+    run "Parts list" kicad-cli sch export bom -o "$TMP/parts.csv" --group-by '' --ref-range-delimiter '' \
         --fields 'Reference,Value,Footprint,MPN,Manufacturer,LCSC,${DNP}' --labels 'Reference,Value,Footprint,MPN,Manufacturer,LCSC,DNP' "$sch" \
-      && run "JLCPCB BOM (Excel)" jlcfab bom "$out/bom-jlc.csv" "$out/${name}-BOM-JLCPCB.xlsx"
+      && run "BOM" jlcfab bom "$TMP/parts.csv" "$out/${name}-BOM.xlsx"
   fi
 
   if [[ -f "$pcb" ]]; then
@@ -66,9 +61,9 @@ for pro in "${PROJECTS[@]}"; do
     run "Drill (Excellon + map)" kicad-cli pcb export drill --format excellon --generate-map --map-format pdf -o "$out/gerbers/" "$pcb"
     (cd "$out/gerbers" && zip -q -r "../${name}-fab.zip" .) && echo "  - Fab zip: ${name}-fab.zip" >> "$SUMMARY"
     mv "$out/${name}-fab.zip" "$out/fab.zip" 2>/dev/null
-    run "Pick & place" kicad-cli pcb export pos --format csv --units mm --side both -o "$out/positions.csv" "$pcb"
-    # kicad-ci-jlc v1: JLCPCB CPL (Designator | Mid X | Mid Y | Layer | Rotation), origin = board lower-left corner
-    [[ -f "$out/positions.csv" ]] && run "JLCPCB CPL (Excel)" jlcfab cpl "$out/positions.csv" "$out/${name}-CPL-JLCPCB.xlsx" "$pcb"
+    # kicad-ci v4.2: one PNP (formerly CPL), <name>-PNP.xlsx + .csv (Designator | Mid X | Mid Y | Layer | Rotation), origin = board lower-left corner
+    run "Positions" kicad-cli pcb export pos --format csv --units mm --side both -o "$TMP/positions.csv" "$pcb" \
+      && run "PNP" jlcfab pnp "$TMP/positions.csv" "$out/${name}-PNP.xlsx" "$pcb"
     run "PCB PDF" kicad-cli pcb export pdf --layers F.Cu,B.Cu,F.Silkscreen,B.Silkscreen,Edge.Cuts --mode-single -o "$out/pcb.pdf" "$pcb" \
       || run "PCB PDF (legacy flags)" kicad-cli pcb export pdf --layers F.Cu,B.Cu,F.SilkS,B.SilkS,Edge.Cuts -o "$out/pcb.pdf" "$pcb"
     run "STEP" kicad-cli pcb export step --subst-models -f -o "$out/$name.step" "$pcb"
@@ -85,6 +80,7 @@ for pro in "${PROJECTS[@]}"; do
       fi
     done
   fi
+  rm -rf "$TMP"
   echo "::endgroup::"
 done
 

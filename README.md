@@ -2,7 +2,7 @@
 
 Turns a board description into a KiCad 9 schematic and PCB, using a local LLM (Qwen through llama.cpp). It splits the
 brief into modules, designs each one, applies the board rules, places and routes the PCB, and saves the project to the
-NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.7.
+NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.10.
 
 ## What is where
 
@@ -13,11 +13,11 @@ NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.7.
 | `parts-server/part_maker/` | cnat | Makes missing symbols and footprints from datasheets, with checks |
 | `parts-server/bom_pn/` | cnat | Manufacturer part numbers for every BOM line, from DigiKey |
 | `freerouting/` | cnat | Installs the autorouter |
-| `ci/` | cnat | KiCad container for Forgejo Actions: ERC, DRC, Gerbers, renders, JLCPCB files |
+| `ci/` | cnat | KiCad container for Forgejo Actions: ERC, DRC, Gerbers, renders, BOM and PNP files |
 | `brief-builder/` | cnat | Web page that turns a prompt into the .md brief for the agent |
 | `docs/` | | Notes for each update, with all settings |
 
-`pcb_build.py`, `pcb_placer.py` and `pcb_check.py` are in the agent, but the agent sends them to cnat over SSH and
+`pcb_build.py`, `pcb_placer.py`, `pcb_check.py` and `teardrops.py` are in the agent, but the agent sends them to cnat over SSH and
 runs them there in the KiCad container.
 
 The 8080 web page that starts the agent is a separate repo, `llm-dashboard`. The files in `parts-server/app/` are the
@@ -56,6 +56,7 @@ On LLM-Machine, in `~/kicad-agent`, with `LLAMA_API_KEY` set:
 .venv/bin/python3 run.py "a 5 V to 3.3 V board with one LED, 40 x 30 mm, 2 layers"
 .venv/bin/python3 rebuild_pcb.py <design> "put J901 on the right edge"
 .venv/bin/python3 rebuild_pcb.py <design> --save-only
+.venv/bin/python3 add_teardrops.py <design or file.kicad_pcb>
 ```
 
 `LLAMA_URL` (default `http://127.0.0.1:8090`) changes the model server.

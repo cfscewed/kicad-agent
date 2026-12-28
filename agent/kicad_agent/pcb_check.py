@@ -311,7 +311,7 @@ class Board:
         pours = {}
         for i in range(self.b.GetAreaCount()):
             z = self.b.GetArea(i)
-            if not z.GetIsRuleArea():
+            if not z.GetIsRuleArea() and not z.IsTeardropArea():   # plan-fix v1.10: a teardrop is no pour
                 pours.setdefault(z.GetNetname(), []).append(z)
         for side, name in ((pcbnew.F_Cu, "top"), (pcbnew.B_Cu, "bottom")):
             at = [f.GetPosition() for f in self.b.GetFootprints() if f.GetReference().startswith("FID") and f.GetLayer() == side]

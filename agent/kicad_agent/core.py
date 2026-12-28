@@ -227,7 +227,13 @@ def _tries(step, what: str, waits=(20, 40, 60)):
 def store(name: str, folder: Path, new: bool = False) -> str:
     """Copies the finished files of a project to its NAS folder and pushes them to Forgejo. new: the NAS folder must not exist yet."""
     files = [folder / "spec.json", folder / "nets.json"] + sorted(folder.glob("*.kicad_*")) + sorted(folder.glob("*.csv"))
-    files += sorted(folder.glob("*-JLCPCB.xlsx"))
+    old = [f"{name}-{x}" for x in ("BOM-JLCPCB.xlsx", "BOM-JLCPCB.csv", "CPL-JLCPCB.xlsx", "CPL-JLCPCB.csv", "pos.csv")]
+    renamed = (folder / f"{name}-BOM.xlsx").exists() and (folder / f"{name}-PNP.xlsx").exists()
+    if renamed:   # plan-fix v1.9: the files are called BOM and PNP; the ones of an earlier build under the old names are out of date
+        for f in old:
+            (folder / f).unlink(missing_ok=True)
+        files = [f for f in files if f.name not in old]
+    files += sorted({*folder.glob("*-BOM.xlsx"), *folder.glob("*-PNP.xlsx"), *folder.glob("*-JLCPCB.xlsx")})
     state = {"new": new}
 
     def make():
@@ -249,6 +255,11 @@ def store(name: str, folder: Path, new: bool = False) -> str:
         _tries(make, "making the NAS folder")
         _tries(lambda: smb(f'cd "{NAS_OUTPUTS}/{name}"; {puts}', timeout=600), "copying to the NAS")
         report = f"NAS: {NAS_SHARE}/{NAS_OUTPUTS}/{name}"
+        if renamed and not new:
+            try:
+                smb(f'cd "{NAS_OUTPUTS}/{name}"; ' + "; ".join(f'del "{f}"' for f in old))
+            except (RuntimeError, OSError, subprocess.SubprocessError):
+                pass                                     # they were not there
     except RuntimeError as e:
         lost.append(str(e))
         report = "NAS: NOT complete"

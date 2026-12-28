@@ -355,6 +355,9 @@ def improve(spec, measure, ask=ask, rounds=None):
         return measure(h)
     best = place(best_h)
     log(f"placed with {'the saved plan' if best_h else 'the built-in rules'}: score {best['score']}")
+    worst = sorted(best.get("findings") or [], key=lambda f: -f.get("points", 0))[:4]   # plan-fix v1.9
+    if worst:
+        log("what costs the most points: " + "; ".join(str(f.get("text", ""))[:140] for f in worst))
     report.append(f"start {best['score']}")
     if fixed >= {p["ref"] for p in spec["parts"]}:           # every part has its place: nothing left to plan
         report.append("every part placed by the brief's table")

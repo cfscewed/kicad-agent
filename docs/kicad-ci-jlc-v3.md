@@ -1,5 +1,7 @@
 # kicad-ci-jlc v3 - JLCPCB BOM + CPL in the Pi 5 KiCad CI (cnat, ~/picluster/stacks/kicad-ci)
 
+> Since plan-fix v1.9 and kicad-ci v4.2 these files are called `<name>-BOM` and `<name>-PNP`, see [kicad-ci-v4.2.md](kicad-ci-v4.2.md).
+
 Every CI build (kicad-build) now also writes, per project, in the layout of JLC's samples
 (Sample-BOM_JLCSMT.xlsx and JLCSMT_Sample_CPL1.xlsx):
 - <name>-BOM-JLCPCB.xlsx: Comment | Designator ("R5,R6") | Footprint (no library prefix) | JLCPCB Part #（optional）.

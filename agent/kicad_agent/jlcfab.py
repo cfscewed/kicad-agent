@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""JLCPCB assembly files in the layout of JLC's samples (Sample-BOM_JLCSMT.xlsx, JLCSMT_Sample_CPL1.xlsx).
-  jlcfab cpl <positions.csv> <out-CPL.xlsx> [board.kicad_pcb]   KiCad position CSV -> CPL workbook
+"""BOM and PNP (pick-and-place, formerly CPL) files for the board assembler. plan-fix v1.9 / kicad-ci v4.2: plain names.
+  jlcfab pnp <positions.csv> <out-PNP.xlsx> [board.kicad_pcb]   KiCad position CSV -> PNP workbook ("cpl" works too)
   jlcfab bom <bom.csv> <out-BOM.xlsx>                           KiCad BOM CSV (Reference,Value,Footprint[,LCSC][,DNP]) -> BOM
-BOM: Comment | Designator ("R5,R6") | Footprint (no library prefix) | Manufacturer | MFG PN | JLCPCB Part #（optional）
+BOM: Comment | Designator ("R5,R6") | Footprint (no library prefix) | Manufacturer | MFG PN | LCSC Part # | Qty
      (from the MPN / Manufacturer / LCSC fields of each symbol).
-CPL:
+PNP:
 With the board file, positions are moved so the origin is the board's lower-left corner (Edge.Cuts
 outline), whatever origin KiCad exported them with (plain `kicad-cli pcb export pos` gives page X and -page Y).
 
-Sheet1, columns Designator | Mid X | Mid Y | Layer | Rotation, like JLCSMT_Sample_CPL1.xlsx:
+Sheet1, columns Designator | Mid X | Mid Y | Layer | Rotation:
 coordinates as text with "mm" (4 decimals), Layer Top/Bottom, Rotation a number.
 Fiducials (FID*), mounting holes (MH*/H*), test pads and copper-only parts (solder jumpers) are left out of both.
 Each .xlsx also gets a .csv twin with the same columns. Standard library only, so it runs in the KiCad image and the CI image alike."""
@@ -27,8 +27,8 @@ def skip_part(ref, val="", fp=""):
     return not ref or bool(SKIP.match(ref)) or bool(COPPER_ONLY.search(f"{val} {fp}"))
 
 
-CPL_HEAD = ["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]
-BOM_HEAD = ["Comment", "Designator", "Footprint", "Manufacturer", "MFG PN", "JLCPCB Part #\uff08optional\uff09"]
+PNP_HEAD = ["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]
+BOM_HEAD = ["Comment", "Designator", "Footprint", "Manufacturer", "MFG PN", "LCSC Part #", "Qty"]
 
 
 def edge_box(pcb_path):
@@ -147,17 +147,17 @@ def write_xlsx(lines, dst, widths=(14, 14, 14, 10, 10)):
 
 
 def write_cpl_xlsx(rows, dst):
-    """JLCPCB CPL, like JLCSMT_Sample_CPL1.xlsx. rows: (designator, x_mm, y_mm, 'Top'|'Bottom', rotation_deg)."""
-    return write_xlsx([CPL_HEAD] + [[d, f"{x:.4f}mm", f"{y:.4f}mm", side, _num(rot)] for d, x, y, side, rot in rows],
+    """PNP file. rows: (designator, x_mm, y_mm, 'Top'|'Bottom', rotation_deg)."""
+    return write_xlsx([PNP_HEAD] + [[d, f"{x:.4f}mm", f"{y:.4f}mm", side, _num(rot)] for d, x, y, side, rot in rows],
                       dst, (14, 14, 14, 10, 10))
 
 
 def write_bom_xlsx(rows, dst):
-    """JLCPCB BOM, like Sample-BOM_JLCSMT.xlsx plus Manufacturer and MFG PN columns (v3).
+    """BOM, one line per value + footprint + part number.
     rows: (comment, [designators], footprint, manufacturer, mfg_pn, lcsc)."""
-    return write_xlsx([BOM_HEAD] + [[c, ",".join(sorted(ds, key=ref_key)), fp, mfg or "", mpn or "", lcsc or ""]
+    return write_xlsx([BOM_HEAD] + [[c, ",".join(sorted(ds, key=ref_key)), fp, mfg or "", mpn or "", lcsc or "", len(ds)]
                                     for c, ds, fp, mfg, mpn, lcsc in rows],
-                      dst, (26, 12, 36, 22, 24, 24))
+                      dst, (26, 12, 36, 22, 24, 16, 8))
 
 
 def ref_key(r):
@@ -208,9 +208,9 @@ def rows_from_bom_csv(path):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) >= 3 and a[0] == "cpl":
+    if len(a) >= 3 and a[0] in ("pnp", "cpl"):
         n = write_cpl_xlsx(rows_from_pos(a[1], a[3] if len(a) > 3 else None), a[2])
-        print(f"jlcfab: CPL {n} parts -> {a[2]}")
+        print(f"jlcfab: PNP {n} parts -> {a[2]}")
     elif len(a) == 3 and a[0] == "bom":
         rows = group_bom(rows_from_bom_csv(a[1]))
         n = write_bom_xlsx(rows, a[2])

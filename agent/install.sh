@@ -3,7 +3,7 @@
 # Keeps your settings (~/.config/kicad-agent), my_layout_rules.md and runs/. The old code goes to backups/.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; AG="${1:-$HOME/kicad-agent}"; K="$AG/kicad_agent"; CFG="$HOME/.config/kicad-agent"
-if pgrep -f 'python[^ ]* (run|rebuild_pcb)\.py ' >/dev/null; then echo "A design is running. Wait for it to finish. Nothing changed."; exit 1; fi
+if pgrep -f 'python[^ ]* (-u )?(run|rebuild_pcb|redraw_schematic|add_teardrops)\.py ' >/dev/null; then echo "A design is running. Wait for it to finish. Nothing changed."; exit 1; fi
 mkdir -p "$AG"; PY="$AG/.venv/bin/python3"
 [ -x "$PY" ] || python3 -m venv "$AG/.venv"
 "$PY" -c 'import httpx, mcp, openpyxl' 2>/dev/null || "$PY" -m pip install -q -r "$HERE/requirements.txt"
@@ -23,7 +23,7 @@ fi
   || { echo "The new code does not import. Nothing changed."; exit 1; }
 if [ -d "$K" ]; then
   BK="$AG/backups/repo-install-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$BK"
-  cp -a "$K" "$BK/"; for f in run.py rebuild_pcb.py; do if [ -f "$AG/$f" ]; then cp -p "$AG/$f" "$BK/"; fi; done
+  cp -a "$K" "$BK/"; for f in run.py rebuild_pcb.py redraw_schematic.py add_teardrops.py; do if [ -f "$AG/$f" ]; then cp -p "$AG/$f" "$BK/"; fi; done
   RB="$AG/rollback_repo_install.sh"                 # undoes the newest install
   {
     echo '#!/usr/bin/env bash'
@@ -31,7 +31,7 @@ if [ -d "$K" ]; then
     echo 'set -e'
     echo "[ -f \"$BK/kicad_agent/planner.py\" ] || { echo \"The backup $BK is gone. Nothing changed.\"; exit 1; }"
     echo "mv \"$K\" \"$BK/replaced_kicad_agent\"; cp -a \"$BK/kicad_agent\" \"$K\""
-    for f in run.py rebuild_pcb.py; do if [ -f "$BK/$f" ]; then echo "cp -p \"$BK/$f\" \"$AG/$f\""; fi; done
+    for f in run.py rebuild_pcb.py redraw_schematic.py add_teardrops.py; do if [ -f "$BK/$f" ]; then echo "cp -p \"$BK/$f\" \"$AG/$f\""; fi; done
     echo "rm -f \"$RB\"; echo \"Agent code restored from $BK\""
   } > "$RB"
   chmod +x "$RB"
@@ -39,7 +39,7 @@ if [ -d "$K" ]; then
 fi
 mkdir -p "$K" "$AG/tools"
 cp "$HERE"/kicad_agent/*.py "$HERE"/kicad_agent/*.json "$HERE"/kicad_agent/*.md "$K/"
-cp "$HERE/run.py" "$HERE/rebuild_pcb.py" "$HERE/sample_spec.json" "$AG/"; cp "$HERE"/tools/*.py "$AG/tools/"
+cp "$HERE/run.py" "$HERE/rebuild_pcb.py" "$HERE/redraw_schematic.py" "$HERE/add_teardrops.py" "$HERE/sample_spec.json" "$AG/"; cp "$HERE"/tools/*.py "$AG/tools/"
 [ -f "$AG/my_layout_rules.md" ] || cp "$HERE/my_layout_rules.md" "$AG/"
 mkdir -p "$CFG"; chmod 700 "$CFG"
 for f in machines.env parts.env forgejo.env nas.cred; do [ -f "$CFG/$f" ] || echo "Still needed: $CFG/$f (see config/$f.example)"; done

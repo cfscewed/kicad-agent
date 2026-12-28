@@ -9,7 +9,11 @@ import os
 import subprocess
 import sys
 import tarfile
+import tempfile
+import threading
 from pathlib import Path
+
+from .progress import PiLog, say
 
 PI = os.environ.get("KICAD_PI", "user@cnat.local")   # set in machines.env
 IMAGE = os.environ.get("KICAD_IMAGE", "linuxserver/kicad:arm64v8-9.0.6")
@@ -54,11 +58,22 @@ if [ "{route}" = check ]; then KI check   # plan-fix v1.6: place and measure onl
 elif [ "{route}" = 1 ] && [ -f "$JAR" ]; then
   KI place
   if [ -f "$d/out/route.dsn" ]; then
+    echo "step: routing with Freerouting, at most $(({rsec} / 60)) minutes" >&2
+    # plan-fix v1.9: the new results in the router's log, every 5 s, and a sign of life every 3 minutes
+    ( seen=0; n=0; while sleep 5 2>/dev/null && [ -d "$d/out" ]; do
+        n=$((n + 1)); if [ $((n % 36)) = 0 ]; then echo "router: $((n / 12)) minutes" >&2 || exit 0; fi
+        grep -aE "Auto-routing pass #.*completed|Optimization stage started|Optimizer pass #[0-9]+:" "$d/out/freerouting.log" >"$d/news" 2>/dev/null || true
+        tail -n +$((seen + 1)) "$d/news" >&2 || exit 0
+        seen=$(wc -l <"$d/news")
+      done ) </dev/null >/dev/null & watch=$!
     timeout $(({rsec} + 90)) docker run --rm --cpu-shares 256 --oom-score-adj 800 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$d/out:/out" -v "$JAR:/fr.jar:ro" \\
       {java} java -Xmx${{heap}}m -jar /fr.jar -de /out/route.dsn -do /out/route.ses --gui.enabled=false \\
       --usage_and_diagnostic_data.disable_analytics=true --router.autorouter.max_passes={passes} {rflags} \\
       --router.job_timeout={rtime} \\
       >"$d/out/freerouting.log" 2>&1 || echo "freerouting stopped (exit $?)" >>"$d/out/freerouting.log"
+    kill $watch 2>/dev/null || true
+    grep -a "Auto-routing pass #.*completed" "$d/out/freerouting.log" | tail -n 1 >&2 || true
+    tail -n 1 "$d/out/freerouting.log" | grep -a "^freerouting stopped" >&2 || true
   fi
   KI finish
 else
@@ -73,7 +88,7 @@ def pack(spec: dict) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         _jlc = BUILDER.with_name("jlcfab.py")   # agent-rules v4.8: JLCPCB BOM/CPL writer, imported by pcb_build.py
-        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py")   # plan-fix v1.6
+        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py")   # plan-fix v1.6, v1.10
                       if BUILDER.with_name(f).exists())
         for name, data in ((("spec.json", json.dumps(spec).encode()), ("pcb_build.py", BUILDER.read_bytes())) + _more
                            + ((("jlcfab.py", _jlc.read_bytes()),) if _jlc.exists() else ())):
@@ -96,6 +111,35 @@ def unpack(data: bytes, folder: Path) -> list[str]:
     return got
 
 
+def on_pi(remote: str, data: bytes, timeout: float, quiet: bool = False):   # plan-fix v1.9
+    """Runs the script on the Pi like subprocess.run(capture_output=True), but says what it is doing while it runs."""
+    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PI, remote]
+    log, err = PiLog(quiet), []
+    with tempfile.TemporaryFile() as given, tempfile.TemporaryFile() as out:
+        given.write(data)
+        given.seek(0)
+        proc = subprocess.Popen(cmd, stdin=given, stdout=out, stderr=subprocess.PIPE)
+
+        def read():
+            for raw in proc.stderr:
+                err.append(raw)
+                try:
+                    log.line(raw.decode("utf-8", "replace").rstrip())
+                except Exception:   # a line that can't be shown never stops the build
+                    pass
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        try:
+            proc.wait(timeout)
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
+        reader.join(15)
+        out.seek(0)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out.read(), b"".join(err))
+
+
 def _router_flags(spec: dict) -> str:   # plan-fix v1.6
     """Boards placed by module: the chips' pins already have their tracks and vias, so no fanout round, and no via in a pad."""
     lay = (spec.get("board") or {}).get("layout") or {}
@@ -111,8 +155,8 @@ def measure_layout(spec: dict, hints) -> dict:   # plan-fix v1.6
     trial = {**spec, "board": {**board, "layout": {**(board.get("layout") or {}), "hints": hints or {}}}}
     remote = REMOTE.format(rflags="", rtime="00:01:00", image=IMAGE, w=float(board["width_mm"]), h=float(board["height_mm"]),
                            layers=int(board["layers"]), jar=FREEROUTING_JAR, java=JAVA_IMAGE, route="check", passes=1, rsec=60)
-    proc = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PI, remote],
-                          input=pack(trial), capture_output=True, timeout=3600)
+    say("place", f"trying a placement of {len(spec.get('parts') or [])} parts on the Pi")
+    proc = on_pi(remote, pack(trial), 3600, quiet=True)
     if proc.returncode != 0:
         raise RuntimeError("placing on the Pi failed: " + " | ".join(
             [l for l in proc.stderr.decode("utf-8", "replace").strip().splitlines() if "memory leak" not in l][-4:]))
@@ -137,6 +181,32 @@ def plan_layout(spec: dict) -> str:   # plan-fix v1.6
         return f"layout plan skipped ({str(e)[:120]}), built-in rules used"
 
 
+def teardrops_on_pi(board: Path) -> tuple[bytes, dict]:   # plan-fix v1.10
+    """Draws teardrops on a finished board file. Returns the new file and the counts; the file on this machine is not touched."""
+    remote = f"""set -e
+d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+tar x -C "$d"
+docker run --rm --cpu-shares 256 --oom-score-adj 800 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$d:/work" \\
+  --entrypoint python3 {IMAGE} /work/teardrops.py /work/board.kicad_pcb >"$d/log"
+tail -n 1 "$d/log" >"$d/count.json"
+tar c -C "$d" board.kicad_pcb count.json
+"""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, src in (("teardrops.py", BUILDER.with_name("teardrops.py")), ("board.kicad_pcb", board),
+                          ("board.kicad_pro", board.with_suffix(".kicad_pro"))):
+            if name != "board.kicad_pro" or src.exists():
+                info = tarfile.TarInfo(name)
+                info.size = src.stat().st_size
+                tar.addfile(info, io.BytesIO(src.read_bytes()))
+    proc = on_pi(remote, buf.getvalue(), 3600)
+    if proc.returncode != 0:
+        raise RuntimeError("teardrops on the Pi failed: " + " | ".join(
+            [l for l in proc.stderr.decode("utf-8", "replace").strip().splitlines() if "memory leak" not in l][-4:]))
+    with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as tar:
+        return tar.extractfile("board.kicad_pcb").read(), json.loads(tar.extractfile("count.json").read())
+
+
 def make_pcb(spec: dict, folder: Path) -> str:
     """Builds the board into folder. Returns a short summary for the model and the user."""
     board = spec.get("board")
@@ -144,14 +214,16 @@ def make_pcb(spec: dict, folder: Path) -> str:
     if errors:
         raise ValueError("; ".join(errors))
     folder.mkdir(parents=True, exist_ok=True)
+    if os.environ.get("KICAD_AGENT_TEARDROPS", "1") == "0":   # plan-fix v1.10: on for every board, unless switched off
+        board.setdefault("layout", {})["teardrops"] = False
     _layout_note = plan_layout(spec)   # plan-fix v1.6
     # plan-fix v1: big boards get longer, and at the limit the router saves what it has routed so far
     rsec = ROUTE_SECONDS if len(spec.get("parts") or []) < 150 else max(ROUTE_SECONDS, 5400 if int(board['layers']) >= 6 else 2700)
     remote = REMOTE.format(rflags=_router_flags(spec), rtime=f"{rsec // 3600:02d}:{rsec // 60 % 60:02d}:{rsec % 60:02d}", image=IMAGE, w=float(board["width_mm"]), h=float(board["height_mm"]),
                            layers=int(board["layers"]), jar=FREEROUTING_JAR, java=JAVA_IMAGE,
                            route=1 if board.get("route") else 0, passes=ROUTE_PASSES, rsec=rsec)
-    proc = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", PI, remote],
-                          input=pack(spec), capture_output=True, timeout=9000 + rsec)
+    say("pcb", f"building the board on the Pi: {board['width_mm']:g} x {board['height_mm']:g} mm, {board['layers']} layers")
+    proc = on_pi(remote, pack(spec), 9000 + rsec)
     if proc.returncode != 0:
         tail = [l for l in proc.stderr.decode("utf-8", "replace").strip().splitlines()
                 if "detected a memory leak" not in l][-8:]   # agent-rules v4.2
@@ -189,13 +261,15 @@ def make_pcb(spec: dict, folder: Path) -> str:
                         if d.get("violations") else ", no other violations"))
     if r.get("pnp_files"):   # agent-rules v4.7/v4.8
         _c = r.get("pnp_counts") or {}
-        parts.append(f"pick-and-place / JLCPCB files: {', '.join(r['pnp_files'])} ({_c.get('top', 0)} top, "
+        parts.append(f"BOM and PNP files: {', '.join(r['pnp_files'])} ({_c.get('top', 0)} top, "
                      f"{_c.get('bottom', 0)} bottom parts; origin = board lower-left corner, mm)")
     try:   # agent-rules v3
         _r = rep.get("routing") or {}
         _extra = []
         if _r.get("test_points"):
             _extra.append(f"{len(_r['test_points'])} bottom test pads (by vias)")
+        if (_r.get("teardrops") or {}).get("text"):   # plan-fix v1.10
+            _extra.append(_r["teardrops"]["text"])
         if _r.get("stitching_vias"):
             _extra.append(f"{_r['stitching_vias']} ground stitching vias")
         if _r.get("ground_vias"):
@@ -245,7 +319,7 @@ def pcb_for_saved(name: str, board: dict) -> str:
     try:   # bom_pn v1: fill MFG PNs for saved designs too, and rewrite the schematic with them
         from .bom_pn_client import fill as _bom_fill
         from .parts_mcp import call_parts_tool as _cpt
-        _bom_note = _bom_fill(spec, _cpt)
+        _bom_note = _bom_fill(spec, _cpt, lambda m: print(m, file=sys.stderr, flush=True))
         if _bom_note and " for 0 of " not in _bom_note and "failed" not in _bom_note:
             from .schematic import write_schematic as _ws
             _ws(spec, folder)

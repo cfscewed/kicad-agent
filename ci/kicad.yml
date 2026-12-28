@@ -1,6 +1,6 @@
 # Copy to .forgejo/workflows/kicad.yml in any KiCad project repo on your Forgejo.
 # Every push (and the "Run workflow" button) builds all *.kicad_pro in the repo on the Pi 5,
-# then commits renders + an Excel BOM to docs/ and refreshes the README (mirrored to GitHub).
+# then commits renders, BOM and PNP to docs/ and refreshes the README (mirrored to GitHub).
 name: KiCad build
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
         run: kicad-build
         env:
           FAIL_ON: "erc drc"   # set to "" to never fail the job, "drc" for DRC only
-      - name: Publish renders + Excel BOM to README and docs/
+      - name: Publish renders, BOM and PNP to README and docs/
         if: success() || failure()
         run: kicad-publish
       - name: Keep outputs as a build artifact

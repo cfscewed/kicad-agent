@@ -20,7 +20,9 @@ ERC runs later on the cluster runner, so any remaining problems show up there.
 """
 import json
 import math
+import os
 import re
+import sys
 import uuid
 from functools import lru_cache
 from pathlib import Path
@@ -527,7 +529,22 @@ def _symbol_instance(lib_id, ref, value, fp, x0, y0, pins, project, path, in_bom
 
 
 def build_pages(spec: dict) -> dict:
-    """Return {file name: schematic text}; the first entry is the root sheet (page 1)."""
+    """Return {file name: schematic text}; the first entry is the root sheet (page 1).
+
+    schematic_draw draws it with wires, supply symbols and a titled frame per module, and checks its own netlist.
+    If it cannot draw a design, the plain drawing below (a net name on every pin) is used instead.
+    KICAD_AGENT_PLAIN_SCHEMATIC=1 asks for the plain drawing."""
+    if os.environ.get("KICAD_AGENT_PLAIN_SCHEMATIC") != "1":
+        try:
+            from .schematic_draw import build as draw
+            return draw(spec)
+        except Exception as e:  # a plain schematic is better than none
+            print(f"[schematic] drawn the plain way, with a net name on every pin: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    return plain_pages(spec)
+
+
+def plain_pages(spec: dict) -> dict:
+    """Every pin gets its net name, nothing is wired."""
     name = spec["name"]
     cls = classify_nets(spec)
     sid_by_ref = {p["ref"]: p["symbol"] for p in spec["parts"]}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kicad-publish: copy the renders + Excel BOM from ./outputs into docs/ and refresh an auto-generated
+# kicad-publish: copy the renders, BOM and PNP from ./outputs into docs/ and refresh an auto-generated
 # block at the top of README.md, then commit "[skip ci]" and push back to the repo (the GitHub mirror follows).
 # Only runs on the default branch. Safe to re-run; commits only when something changed.
 set -uo pipefail
@@ -19,14 +19,14 @@ for p in "${PROJ[@]}"; do
   src="outputs/$p"
   dst="docs"; [[ ${#PROJ[@]} -gt 1 ]] && dst="docs/$p"
   mkdir -p "$dst"
-  for f in render-top.png render-bottom.png BOM.xlsx schematic.pdf; do
+  for f in render-top.png render-bottom.png schematic.pdf; do
     [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
   done
-  for f in "$src"/*-BOM-JLCPCB.xlsx "$src"/*-CPL-JLCPCB.xlsx; do   # kicad-ci-jlc v1
-    [[ -f "$f" ]] && cp "$f" "$dst/"
-  done
-  for f in "$src"/*-BOM-JLCPCB.csv "$src"/*-CPL-JLCPCB.csv; do   # kicad-ci-jlc v2
-    [[ -f "$f" ]] && cp "$f" "$dst/"
+  for x in BOM PNP; do   # kicad-ci v4.2: plain names; the copies under the old names go away
+    [[ -f "$src/$p-$x.xlsx" ]] || continue
+    cp "$src/$p-$x.xlsx" "$src/$p-$x.csv" "$dst/"
+    if [[ $x == BOM ]]; then rm -f "$dst/BOM.xlsx" "$dst/$p-BOM-JLCPCB.xlsx" "$dst/$p-BOM-JLCPCB.csv"
+    else rm -f "$dst/$p-CPL-JLCPCB.xlsx" "$dst/$p-CPL-JLCPCB.csv"; fi
   done
   [[ ${#PROJ[@]} -gt 1 ]] && block+=$'\n'"### $p"$'\n'
   if [[ -f "$dst/render-top.png" ]]; then
@@ -34,12 +34,11 @@ for p in "${PROJ[@]}"; do
     block+="| ![top]($dst/render-top.png) | $([[ -f "$dst/render-bottom.png" ]] && echo "![bottom]($dst/render-bottom.png)") |"$'\n'
   fi
   links=()
-  [[ -f "$dst/BOM.xlsx" ]] && links+=("[BOM (Excel)]($dst/BOM.xlsx)")
+  for x in BOM PNP; do
+    [[ -f "$dst/$p-$x.xlsx" ]] && links+=("[$x (Excel)]($dst/$p-$x.xlsx)")
+    [[ -f "$dst/$p-$x.csv" ]] && links+=("[$x (CSV)]($dst/$p-$x.csv)")
+  done
   [[ -f "$dst/schematic.pdf" ]] && links+=("[Schematic (PDF)]($dst/schematic.pdf)")
-  for f in "$dst"/*-BOM-JLCPCB.xlsx; do [[ -f "$f" ]] && links+=("[JLCPCB BOM]($f)"); done   # kicad-ci-jlc v1
-  for f in "$dst"/*-CPL-JLCPCB.xlsx; do [[ -f "$f" ]] && links+=("[JLCPCB CPL]($f)"); done
-  for f in "$dst"/*-BOM-JLCPCB.csv; do [[ -f "$f" ]] && links+=("[JLCPCB BOM (CSV)]($f)"); done   # kicad-ci-jlc v2
-  for f in "$dst"/*-CPL-JLCPCB.csv; do [[ -f "$f" ]] && links+=("[JLCPCB CPL (CSV)]($f)"); done
   if [[ ${#links[@]} -gt 0 ]]; then
     joined="${links[0]}"; for l in "${links[@]:1}"; do joined+=" · $l"; done
     block+=$'\n'"$joined"$'\n'
@@ -68,6 +67,6 @@ git config user.name  "KiCad CI (Pi 5)"
 git config user.email "kicad-ci@cnat.local"
 git add README.md docs
 if git diff --cached --quiet; then echo "kicad-publish: nothing changed"; exit 0; fi
-git commit -q -m "docs: update renders and BOM [skip ci]" -m "From CI build of ${SHA:0:8}"
+git commit -q -m "docs: update renders, BOM and PNP [skip ci]" -m "From CI build of ${SHA:0:8}"
 if git push -q origin "HEAD:$BRANCH"; then echo "kicad-publish: pushed docs/ + README update"
 else echo "kicad-publish: push failed (token lacks write access?) - outputs are still on the Builds page"; exit 0; fi

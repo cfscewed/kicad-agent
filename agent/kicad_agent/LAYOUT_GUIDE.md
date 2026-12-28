@@ -65,6 +65,12 @@ routing only follows it.
 - Input connector, fuse, protection diode, MOSFETs, sense resistor, converters: in the order the current flows, without going back. The current
   passes the protection diode's pad on its way in.
 
+## Teardrops
+- Every via and every through-hole pad gets a teardrop where a track enters it (plan-fix v1.10). The program draws them after routing and
+  checks them; you do nothing for it.
+- They need a little room: about half the pad's size, at most 1 mm, on the side the track comes from. Don't push parts right up to
+  connector pins and vias when there is space.
+
 ## Assembly
 - 6-layer boards: tracks on layers 1, 3, 4 and 6; layers 2 and 5 are ground, and layer 3 also carries the supply with the most pins.
   The program sets this up.

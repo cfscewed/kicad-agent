@@ -70,6 +70,7 @@ def fill(spec, call_tool, log=lambda *_: None):
                       "mpn": next((p.get("mpn") for p in parts if p.get("mpn")), "")})
     by_key = {}
     for i in range(0, len(lines), BATCH):          # small batches: each call stays well inside the 60 s timeout
+        log(f"[bom] looking up part numbers {i + 1} to {min(i + BATCH, len(lines))} of {len(lines)}")   # plan-fix v1.9
         try:
             raw = call_tool("bom_parts", {"lines": json.dumps(lines[i:i + BATCH])})
             res = json.loads(raw) if isinstance(raw, str) else raw

@@ -4465,11 +4465,9 @@ def layout_check(board, spec, state, width, height, out_dir, tracks=False, unrou
 BOM_NOTE = []
 
 def pnp_files(board, name, out_dir, width, height, spec_parts=None):
-    """Pick-and-place (component position) files, origin at the board's lower-left corner, X right, Y up, mm:
-    <name>-pos.csv (KiCad columns), <name>-BOM-JLCPCB and <name>-CPL-JLCPCB, each as .xlsx and .csv.
-    Parts marked 'exclude from position files' or 'board only' (holes, logos) are left out; fiducials stay
-    in the KiCad file only. Returns (files, counts)."""
-    import csv
+    """BOM and PNP (pick-and-place) files, plan-fix v1.9: <name>-BOM and <name>-PNP, each as .xlsx and .csv.
+    PNP: origin at the board's lower-left corner, X right, Y up, mm.
+    Parts marked 'exclude from position files' or 'board only' (holes, logos) are left out, and fiducials too. Returns (files, counts)."""
     excl = getattr(pcbnew, "FP_EXCLUDE_FROM_POS_FILES", 0x0004)
     excl_bom = getattr(pcbnew, "FP_EXCLUDE_FROM_BOM", 0x0008)
     board_only = getattr(pcbnew, "FP_BOARD_ONLY", 0x0010)
@@ -4498,15 +4496,8 @@ def pnp_files(board, name, out_dir, width, height, spec_parts=None):
         rows.append((ref, fp.GetValue(), pkg, round(x, 4), round(y, 4), rot, side, kind))
     rows.sort(key=lambda r: ref_key(r[0]))
     files = []
-    p1 = os.path.join(out_dir, f"{name}-pos.csv")
-    with open(p1, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["Ref", "Val", "Package", "PosX", "PosY", "Rot", "Side", "Type"])
-        w.writerows(rows)
-    files.append(os.path.basename(p1))
-    # v4.8: JLCPCB assembly files in the layout of JLC's samples (BOM + CPL .xlsx), via jlcfab.py (shared with the CI)
-    import jlcfab
-    p2 = os.path.join(out_dir, f"{name}-CPL-JLCPCB.xlsx")
+    import jlcfab                              # shared with the CI
+    p2 = os.path.join(out_dir, f"{name}-PNP.xlsx")
     jlcfab.write_cpl_xlsx([(ref, x, y, "Top" if side == "top" else "Bottom", rot)
                            for ref, val, pkg, x, y, rot, side, kind in rows if not jlcfab.skip_part(ref, val, pkg)], p2)
     files.append(os.path.basename(p2))
@@ -4519,7 +4510,7 @@ def pnp_files(board, name, out_dir, width, height, spec_parts=None):
         if part.get("ref"):
             info[part["ref"]] = (g("manufacturer", "Manufacturer", "mfg", "MFG"), g("mpn", "MPN", "mfg_pn", "MFG PN"),
                                  g("lcsc", "LCSC"))
-    p3 = os.path.join(out_dir, f"{name}-BOM-JLCPCB.xlsx")
+    p3 = os.path.join(out_dir, f"{name}-BOM.xlsx")
     bom_rows = jlcfab.group_bom([(fp.GetReference(), fp.GetValue(), str(fp.GetFPID().GetLibItemName()),
                                   *info.get(fp.GetReference(), ("", "", "")))
                                  for fp in board.GetFootprints()
@@ -4534,6 +4525,10 @@ def pnp_files(board, name, out_dir, width, height, spec_parts=None):
     counts = {"top": sum(1 for r in rows if r[6] == "top"), "bottom": sum(1 for r in rows if r[6] == "bottom"),
               "smd": sum(1 for r in rows if r[7] == "SMD"), "tht": sum(1 for r in rows if r[7] == "THT")}
     return files, counts
+
+
+def step(text):   # plan-fix v1.9: pcb.py shows these lines while the build runs
+    print("step: " + text, file=sys.stderr, flush=True)
 
 
 def finish(spec, width, height, layers, out_dir):
@@ -4573,6 +4568,7 @@ def finish(spec, width, height, layers, out_dir):
     routing["tracks"] = sum(1 for t in tracks if t.GetClass() in ("PCB_TRACK", "TRACK", "PCB_ARC"))
     routing["vias"] = sum(1 for t in tracks if t.GetClass() in ("PCB_VIA", "VIA"))
     BOARD_WH[0], BOARD_WH[1] = width, height
+    step(f"{routing['tracks']} track pieces and {routing['vias']} vias on the board" + (": cleaning up widths, angles and pad entries" if routing.get("imported") else ""))
     if routing.get("imported"):
         try:
             routing["thin_tracks_widened"], routing["thin_tracks_removed"] = fix_thin(board, FINE[0], FINE[2])
@@ -4612,11 +4608,13 @@ def finish(spec, width, height, layers, out_dir):
                 routing["corners_removed"] = unjag(board, FINE[2])
                 pn = {z.GetNetname() for z in _zones(board) if not z.GetIsRuleArea() and z.GetLayer() == pcbnew.In2_Cu}
                 g0 = ((spec.get("board") or {}).get("layout") or {}).get("pour", {}).get("net", "GND")
+                step("closing connections the router left open")
                 routing["closed_after_router"], still = close_open(board, () if layers >= 4 else {g0}, set(state["kinds"]["rf"]) | switch_nets(spec), pn | ({g0} if layers >= 4 else set()), FINE[2])
                 if still:
                     more, still = close_open(board, {g0} | pn, set(state["kinds"]["rf"]) | switch_nets(spec), (), FINE[2], margin=12.0, seconds=240.0,
                                              fixed={g0} | set(state["kinds"]["rf"]) | set(state["kinds"]["clock"]) | {n for p in state.get("usb_pairs", []) for n in p})
                     routing["closed_after_router"] += more
+                step(f"{routing['closed_after_router']} of them closed, {len(still)} still open")
                 routing["odd_angles_fixed_4"] = octilinear(board)
                 routing["corners_removed_2"] = unjag(board, FINE[2])
             routing["doubled_tracks_folded"] = routing.get("doubled_tracks_folded", 0) + dedupe_tracks(board)
@@ -4660,6 +4658,7 @@ def finish(spec, width, height, layers, out_dir):
                         z.SetIslandRemovalMode(mode)
                 except Exception:
                     pass
+        step(f"{pour['net']} pours and stitching vias")
         islands(getattr(pcbnew, "ISLAND_REMOVAL_MODE_NEVER", 1))      # fill everything, stitch the islands,
         fill_zones(board)
         try:
@@ -4756,12 +4755,21 @@ def finish(spec, width, height, layers, out_dir):
             others = {str(n) for n in b.GetNetsByName().keys()} - set(nets)
             close_open(b, others, set(state["kinds"]["rf"]) | switch_nets(spec), planes | ({g0} if layers >= 4 else set()), FINE[2], margin=12.0, seconds=60.0,
                        fixed={g0} | planes | set(state["kinds"]["rf"]) | set(state["kinds"]["clock"]) | {n for p in state.get("usb_pairs", []) for n in p})
+        step("looking for short circuits")
         try:
             routing.update(no_shorts(path, out_dir, close, set(state["kinds"]["rf"]) | set(state["kinds"]["high_current"]) | set(state.get("power", []))))
             if routing.get("shorts_left"):
                 state["problems"].append(f"SHORT CIRCUITS on the board: {routing['shorts_left']}. Do not order it.")
         except Exception as e:
             state["problems"].append(f"the check for shorts did not run: {str(e)[:160]}")
+    if ((spec.get("board") or {}).get("layout") or {}).get("teardrops", True) and (routing.get("tracks") or routing.get("given_tracks")):
+        try:   # plan-fix v1.10: last, when no track moves any more
+            import teardrops
+            routing["teardrops"] = teardrops.guarded(path, os.path.join(out_dir, "teardrop_check"), say=step)
+            step(routing["teardrops"]["text"])
+        except Exception as e:
+            routing["teardrop_error"] = str(e)[:160]
+            state["notes"].append(f"WARNING no teardrops: {str(e)[:160]}")
     check = pcbnew.LoadBoard(path)                 # proves the file opens
     try:
         routing["pnp_files"], routing["pnp_counts"] = pnp_files(check, name, out_dir, width, height, spec.get("parts"))
@@ -4774,6 +4782,7 @@ def finish(spec, width, height, layers, out_dir):
             os.remove(os.path.join(out_dir, f))
         except OSError:
             pass
+    step("KiCad's rule check")
     checked = drc(path, out_dir)
     thin = too_thin(check, FINE[0]) if routing.get("imported") else []
     if thin:
@@ -4792,6 +4801,7 @@ def finish(spec, width, height, layers, out_dir):
     if score:
         report["layout_score"], report["layout_findings"] = score["score"], score["count"]
     report["ready"], report["not_ready"] = verdict(report, score)
+    step("ready for your review" if report["ready"] else "NOT READY: " + "; ".join(report["not_ready"]))
     json.dump(report, open(os.path.join(out_dir, "pcb_report.json"), "w"), indent=2)
     print(json.dumps(report))
     return report
@@ -4870,6 +4880,7 @@ def main():
         place(spec, width, height, layers, out_dir, True, only_check=True)
         return
     if stage in ("place", "all"):
+        step(f"placing {len(spec.get('parts') or [])} parts")
         place(spec, width, height, layers, out_dir, route=(stage == "place"))
     if stage in ("finish", "all"):
         finish(spec, width, height, layers, out_dir)

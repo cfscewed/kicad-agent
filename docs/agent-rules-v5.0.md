@@ -1,5 +1,7 @@
 # agent-rules v5.0 (KiCad agent) - v1 rules + v2 routing/rounded corners + v3 layout clean-ups + v4 review fixes
 
+> Since plan-fix v1.9 and kicad-ci v4.2 these files are called `<name>-BOM` and `<name>-PNP`, see [kicad-ci-v4.2.md](kicad-ci-v4.2.md).
+
 What it adds to the agent on LLM-Machine (every design, not just the water sensor):
 
 Schematic rules, applied after the modules are merged and again at save (fixes are listed in the run log

@@ -1008,6 +1008,7 @@ def design(idea, model):
         log(f"[cache] resuming: plan and finished modules from {rdir} (add {FRESH_FLAG} to start over)")
     else:
         try:
+            log("[plan] reading the brief")   # plan-fix v1.9
             p = plan(idea)
         except ValueError as e:   # plan-fix v1: the brief's own module table is wrong
             return f"Stopped: the module plan in the brief can't be used: {e}."
@@ -1030,6 +1031,7 @@ def design(idea, model):
         return ("Stopped: the design could not be split into modules, and it is too large to design in one piece. "
                 "Nothing was designed or saved. Run the same prompt again, or add a module plan table to the brief.")
     if p is not None:
+        log("[parts] looking up every named part in the libraries")   # plan-fix v1.9
         lines, missing = check_parts(p)
         for l in lines:
             log(f"[parts] {l}")
@@ -1110,6 +1112,7 @@ def design(idea, model):
                                   "fix the validate_spec errors, then call save_project."]
             continue
         ordered = {m["name"]: specs[m["name"]] for m in p["modules"]}
+        log(f"[merge] joining {len(ordered)} modules and checking every pin against its symbol")   # plan-fix v1.9
         merged, notes = merge(p, ordered)
         notes += wire_dangling_to_mcu(merged, p)
         notes += drop_dangling_gpio(merged)
