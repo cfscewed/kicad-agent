@@ -23,7 +23,10 @@ for p in "${PROJ[@]}"; do
     [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
   done
   for x in BOM PNP; do   # kicad-ci v4.2: plain names; the copies under the old names go away
-    [[ -f "$src/$p-$x.xlsx" ]] || continue
+    if [[ ! -f "$src/$p-$x.xlsx" ]]; then   # kicad-ci v4.3: no complete BOM this time, so no older one stays in docs/ either
+      [[ $x == BOM && -f "$src/build.log" ]] && grep -q "BOM NOT WRITTEN" "$src/build.log" && rm -f "$dst/$p-BOM.xlsx" "$dst/$p-BOM.csv"
+      continue
+    fi
     cp "$src/$p-$x.xlsx" "$src/$p-$x.csv" "$dst/"
     if [[ $x == BOM ]]; then rm -f "$dst/BOM.xlsx" "$dst/$p-BOM-JLCPCB.xlsx" "$dst/$p-BOM-JLCPCB.csv"
     else rm -f "$dst/$p-CPL-JLCPCB.xlsx" "$dst/$p-CPL-JLCPCB.csv"; fi

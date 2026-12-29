@@ -40,7 +40,10 @@ for pro in "${PROJECTS[@]}"; do
     # kicad-ci v4.2: one BOM, <name>-BOM.xlsx + .csv (Comment | Designator | Footprint | Manufacturer | MFG PN | LCSC Part # | Qty)
     run "Parts list" kicad-cli sch export bom -o "$TMP/parts.csv" --group-by '' --ref-range-delimiter '' \
         --fields 'Reference,Value,Footprint,MPN,Manufacturer,LCSC,${DNP}' --labels 'Reference,Value,Footprint,MPN,Manufacturer,LCSC,DNP' "$sch" \
-      && run "BOM" jlcfab bom "$TMP/parts.csv" "$out/${name}-BOM.xlsx"
+      && { run "BOM" jlcfab bom "$TMP/parts.csv" "$out/${name}-BOM.xlsx" || {   # kicad-ci v4.3: complete or not at all
+             n=$(grep -oE 'BOM NOT WRITTEN, [0-9]+' "$LOG" | grep -oE '[0-9]+$' | tail -1)
+             bomwhy="the BOM is not released${n:+, $n lines have no manufacturer or part number}"
+             echo "  - **NOT READY TO ORDER**: $bomwhy (the lines are in build.log)" >> "$SUMMARY"; notready+="${notready:+; }$name: $bomwhy"; }; }
   fi
 
   if [[ -f "$pcb" ]]; then

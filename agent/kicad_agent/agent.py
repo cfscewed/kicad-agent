@@ -331,12 +331,21 @@ def run_tool(name: str, args: dict) -> str:
             return json.dumps({"error": "not saved: " + "; ".join(problems)})
         from .progress import say as _say   # plan-fix v1.9
         try:   # bom_pn v1: MFG PN + manufacturer from DigiKey before the schematic is written
+            from . import board_rules as _BR0, bom_gate as _gate   # plan-fix v1.12: the part numbers of the brief win
+            _rules += [f"parts of the brief: {_n}" for _n in _gate.apply(spec, _BR0.IDEA, lambda m: print(m, file=sys.stderr, flush=True))]
             from .bom_pn_client import fill as _bom_fill
             _bom_note = _bom_fill(spec, call_parts_tool, lambda m: print(m, file=sys.stderr, flush=True))
             if _bom_note:
                 _rules.append(_bom_note)
         except Exception as _e:
             print(f"[bom] skipped: {_e}", file=sys.stderr, flush=True)
+        try:   # plan-fix v1.12: say it before the hours of routing
+            _miss = _gate.missing(spec)
+            if _miss:
+                print(f"[bom] {len(_miss)} lines still have no manufacturer or part number, so this design gets no BOM until they do: "
+                      + "; ".join(_miss)[:600], file=sys.stderr, flush=True)
+        except Exception as _e:
+            print(f"[bom] check skipped: {_e}", file=sys.stderr, flush=True)
         from .schematic import write_schematic
         from .core import LOCAL_STAGE
         _say("schematic", f"drawing {len(spec.get('parts') or [])} parts")

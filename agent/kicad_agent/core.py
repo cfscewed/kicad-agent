@@ -228,7 +228,9 @@ def store(name: str, folder: Path, new: bool = False) -> str:
     """Copies the finished files of a project to its NAS folder and pushes them to Forgejo. new: the NAS folder must not exist yet."""
     files = [folder / "spec.json", folder / "nets.json"] + sorted(folder.glob("*.kicad_*")) + sorted(folder.glob("*.csv"))
     old = [f"{name}-{x}" for x in ("BOM-JLCPCB.xlsx", "BOM-JLCPCB.csv", "CPL-JLCPCB.xlsx", "CPL-JLCPCB.csv", "pos.csv")]
-    renamed = (folder / f"{name}-BOM.xlsx").exists() and (folder / f"{name}-PNP.xlsx").exists()
+    renamed = (folder / f"{name}-PNP.xlsx").exists()
+    if renamed and not (folder / f"{name}-BOM.xlsx").exists():   # plan-fix v1.12: an incomplete BOM is not released, and no older one stays
+        old += [f"{name}-BOM.xlsx", f"{name}-BOM.csv"]
     if renamed:   # plan-fix v1.9: the files are called BOM and PNP; the ones of an earlier build under the old names are out of date
         for f in old:
             (folder / f).unlink(missing_ok=True)

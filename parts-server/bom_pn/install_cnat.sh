@@ -42,10 +42,13 @@ fi
 $SUDO rm -f "$ROOT/data/bom_pn_cache.json"
 
 # 2. module + mock self-test (nothing live touched yet if it fails)
+PREV=""; if [ -f "$APP/part_maker/bom_pn.py" ]; then PREV="$(mktemp)"; $SUDO cat "$APP/part_maker/bom_pn.py" > "$PREV"; fi   # the version in use now
 $SUDO cp "$HERE/part_maker/bom_pn.py" "$APP/part_maker/bom_pn.py"
 $SUDO chown --reference="$APP/part_maker/select.py" "$APP/part_maker/bom_pn.py" 2>/dev/null || true
 if ! PM_APP_DIR="$APP" "$PY" -I "$HERE/tests/run_tests_bom_pn.py" > /tmp/bom_pn_test.log 2>&1; then
-  cat /tmp/bom_pn_test.log; echo "SELF-TEST FAILED - restoring"; bash "$HOME/rollback_bom_pn_v1.sh"; exit 1
+  cat /tmp/bom_pn_test.log; echo "SELF-TEST FAILED - restoring"
+  if [ -n "$PREV" ]; then $SUDO tee "$APP/part_maker/bom_pn.py" < "$PREV" >/dev/null; echo "The version from before is back."; else bash "$HOME/rollback_bom_pn_v1.sh"; fi
+  exit 1
 fi
 echo "   self-test: $(grep RESULT /tmp/bom_pn_test.log)"
 

@@ -4592,11 +4592,10 @@ def pnp_files(board, name, out_dir, width, height, spec_parts=None):
                                   *info.get(fp.GetReference(), ("", "", "")))
                                  for fp in board.GetFootprints()
                                  if not fp.GetAttributes() & (excl_bom | board_only)])
-    jlcfab.write_bom_xlsx(bom_rows, p3)
-    _miss = jlcfab.missing_pn(bom_rows)
-    if _miss:
-        BOM_NOTE.append(f"BOM: {len(_miss)} of {len(bom_rows)} lines have no MFG PN / manufacturer yet")
-    files.append(os.path.basename(p3))
+    _miss = jlcfab.release_bom(bom_rows, p3)   # plan-fix v1.12: no BOM at all while a line has no manufacturer or part number
+    BOM_NOTE[:] = [_miss] if _miss else []
+    if not _miss:
+        files.append(os.path.basename(p3))
     if os.path.exists(p3[:-5] + ".csv"):   # v4.9: CSV twin
         files.append(os.path.basename(p3[:-5] + ".csv"))
     counts = {"top": sum(1 for r in rows if r[6] == "top"), "bottom": sum(1 for r in rows if r[6] == "bottom"),
@@ -4867,7 +4866,8 @@ def finish(spec, width, height, layers, out_dir):
     try:
         routing["pnp_files"], routing["pnp_counts"] = pnp_files(check, name, out_dir, width, height, spec.get("parts"))
         if BOM_NOTE:
-            routing["bom_missing_pn"] = BOM_NOTE[-1]
+            routing["bom_missing"] = BOM_NOTE[-1]
+            step(f"no BOM written: {len(BOM_NOTE[-1])} lines have no manufacturer or part number")
     except Exception as e:
         state["problems"].append(f"pick-and-place files not written: {str(e)[:160]}")
     if (layout.get("copper") or {}).get("flow") and routing.get("imported"):
@@ -4952,6 +4952,9 @@ def verdict(report, score):
         why.append("KiCad's rule check did not run")
     if d.get("unrouted_connections"):
         why.append(f"{d['unrouted_connections']} connections are not routed")
+    miss = (report.get("routing") or {}).get("bom_missing") or []
+    if miss:   # plan-fix v1.12
+        why.append(f"the BOM is not released, {len(miss)} lines have no manufacturer or part number")
     kinds = d.get("violations") or {}
     for k, text in (("shorting_items", "short circuits"), ("tracks_crossing", "crossing tracks"), ("items_not_allowed", "tracks or vias in a keep-out area"),
                     ("copper_edge_clearance", "copper too close to the board edge"), ("track_width", "tracks below the smallest width")):

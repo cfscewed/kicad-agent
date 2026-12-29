@@ -6,10 +6,14 @@ against DigiKey's own parameters:
   resistors   resistance equal, package size equal, tolerance <= asked (1 % preferred)
   capacitors  capacitance equal, package size equal, rated voltage >= vmin, X5R/X7R/C0G-class dielectric
   PTC fuses   hold current within 10 % of the value, package size equal, max voltage >= vmin
-  pin headers / sockets   positions, rows, 2.54 mm pitch, male/female, vertical/right angle, through hole
+  inductors   chip inductors with a value in nH or uH (v1.8): inductance, package size, tolerance; RF values need 5 % or 0.3 nH
+  beads       ferrite beads with an impedance as value (v1.8): ohms at 100 MHz, package size, at least 0.5 A
+  crystals    frequency, body size and the load capacitance written in the value ("32MHz 10ppm CL 10pF"), tolerance (v1.8)
+  pin headers / sockets   positions, rows, 2.54, 2.00 or 1.27 mm pitch, male/female, vertical/right angle, through hole
   named parts the value or footprint is a part number (SS14, BAT54S, SM04B-SRSS-TB, MC 1,5/3-G-3,5, USB4125-xx-x):
               the manufacturer number must start with that number (or match its family pattern) and the package must
               match the footprint
+A named part that DigiKey lists as active but has none of is still that part: it comes back with stock 0 (v1.8).
 Anything that can't be matched that way comes back with no part number and the reason, so nothing is invented.
 """
 import json
@@ -25,6 +29,7 @@ DETAILS_URL = "https://api.digikey.com/products/v4/search/{}/productdetails"
 KNOWN = re.compile(r"yageo|samsung|murata|kemet|tdk|panasonic|vishay|bourns|littelfuse|stackpole|koa|walsin|rohm|"
                    r"uniroyal|taiyo|kyocera|avx|wurth|würth|sullins|samtec|amphenol|harwin|molex|\bte\b|phoenix|jst|"
                    r"gct|global connector|on semi|onsemi|diodes|nexperia|texas instruments|stmicro|infineon|"
+                   r"hirose|omron|coilcraft|ecs inc|epson|ndk|abracon|eaton|semtech|skyworks|johanson|"
                    r"micro commercial|taiwan semi|comchip|lite-on|kingbright|everlight|wago|adam tech|4ucon", re.I)
 PARAM_SHOW = {"connector type", "contact type", "number of positions", "number of rows", "pitch - mating", "mounting type",
               "style", "shrouding", "package / case", "tolerance", "voltage - rated", "temperature coefficient"}
@@ -84,6 +89,33 @@ def dk_farads(text):
     return float(m.group(1)) * {"": 1, "p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3}[m.group(2)]
 
 
+def henries(text):
+    """'12nH', '4.7uH', '3n9', '10 µH' -> H; None if not an inductance."""
+    t = re.sub(r"(?<=\d)\s+(?=[pnumµμ]?H)", "", (text or "").strip()).split()
+    t = (t or [""])[0].replace("µ", "u").replace("μ", "u")
+    m = re.match(r"^(\d+(?:\.\d+)?)([pnum])(\d*)H?$", t)
+    if not m:
+        return None
+    a, u, frac = m.groups()
+    if frac and "." not in a:
+        a = f"{a}.{frac}"
+    return float(a) * {"p": 1e-12, "n": 1e-9, "u": 1e-6, "m": 1e-3}[u]
+
+
+def tol_part(text, value):
+    """Tolerance as a part of the value: '±5%' -> 0.05, '±0.1nH' of 1.1 nH -> 0.09."""
+    p = tolerance(text)
+    if p is not None:
+        return p / 100
+    h = henries(re.sub(r"[±+/-]", "", text or ""))
+    return h / value if h and value else None
+
+
+def hertz(text):
+    m = re.search(r"(\d+(?:\.\d+)?)\s*([kM])Hz", text or "", re.I)
+    return float(m.group(1)) * (1e3 if m.group(2) in "kK" else 1e6) if m else None
+
+
 def amps(text):
     t = (text or "").replace(" ", "")
     m = re.search(r"(\d+(?:\.\d+)?)(m?)A(?![a-z])", t)
@@ -132,27 +164,51 @@ def classify(line):
     if re.match(r"^R(_|$)", sym_name) and code:
         return "resistor", {"ohms": ohms(val), "tol": tolerance(val), "size": code}
     if re.match(r"^C(_|$|_Polarized)", sym_name) and code:
-        return "capacitor", {"farads": farads(val), "size": code,
+        c0g = bool(re.search(r"C0G|NP0", val, re.I)) or (farads(val) or 1) <= 100.5e-12      # up to 100 pF: always C0G
+        return "capacitor", {"farads": farads(val), "size": code, "c0g": c0g,
                              "vmin": max(float(line.get("vmin") or 0), volts(val))}
+    if code and (re.match(r"^(Ferrite|L)", sym_name) or re.search(r"(^|:)L_", fp)) and re.match(r"^\d+(?:\.\d+)?k?(R|\s*ohm|Ω)?(@100\s*MHz)?$", val.strip(), re.I) \
+            and not henries(val):
+        return "bead", {"ohms": ohms(val.split("@")[0]), "size": code}
+    if re.match(r"^L(_|$)", sym_name) and code and henries(val) and not part_number(val):
+        return "inductor", {"henries": henries(val), "size": code, "tol": tolerance(val)}
+    m = re.search(r"Crystal_SMD_\w*?-?4Pin_(\d+\.\d+)x(\d+\.\d+)mm", lib_fp)
+    if m and hertz(val) and not part_number(re.sub(r"\S*Hz|\S*pF|\S*ppm", "", val, flags=re.I)):
+        cl = re.search(r"(\d+(?:\.\d+)?)\s*pF", val, re.I)
+        if not cl:
+            return "skip", "crystal without a load capacitance in its value (write e.g. '32MHz 10ppm CL 10pF')"
+        ppm = re.search(r"(\d+(?:\.\d+)?)\s*ppm", val, re.I)
+        return "crystal", {"hertz": hertz(val), "cl": float(cl.group(1)), "ppm": float(ppm.group(1)) if ppm else 30.0,
+                           "body": (float(m.group(1)), float(m.group(2)))}
     if re.match(r"^(Fuse|L)(_|$)", sym_name) and "PTC" not in val.upper():
         pn = part_number(val)                       # 'Fuse 0451003.MRL 3A 125V', '15uH XAL6060-153': exactly that part
         if pn:
             return "named", {"pn": pn, "pattern": None, "fp": lib_fp}
+        m = re.search(r"Littelfuse-NANO2-451", lib_fp)
+        if m and amps(val) and amps(val) == int(amps(val)):
+            return "named", {"pn": f"0451{int(amps(val)):03d}.MRL", "pattern": None, "fp": lib_fp}
         if sym_name.startswith("L") or not code:
             return "skip", "no part number in the value (a fuse or inductor needs one)"
     if re.match(r"^(Polyfuse|Fuse)", sym_name) or "PTC" in val.upper() or "POLYFUSE" in val.upper():
         return "ptc", {"hold": amps(val), "size": code, "vmin": max(float(line.get("vmin") or 0), volts(val))}
-    m = re.match(r"^Pin(Socket|Header)_(\d+)x(\d+)_P2\.54mm_(Vertical|Horizontal)", lib_fp)
+    m = re.match(r"^Pin(Socket|Header)_(\d+)x(\d+)_P(2\.54|2\.00|1\.27)mm_(Vertical|Horizontal)$", lib_fp)
     if m:
         return "header", {"female": m.group(1) == "Socket", "rows": int(m.group(2)), "positions": int(m.group(3)),
-                          "vertical": m.group(4) == "Vertical"}
+                          "pitch": m.group(4), "vertical": m.group(5) == "Vertical"}
     m = re.match(r"^PhoenixContact_MC_1,5_(\d+)-(G|GF|V)-3\.5", lib_fp)
     if m:
         return "named", {"pn": f"MC 1,5/{m.group(1)}-{m.group(2)}-3,5", "phoenix": int(m.group(1)), "fp": lib_fp,
                          "pattern": None}
-    m = re.search(r"JST_\w+_(S[MH]\d\dB-[A-Z]+-[A-Z]+)", lib_fp)
+    m = re.search(r"JST_\w+_([SB][MH]?\d\dB-[A-Z]+-[A-Z]+)", lib_fp)
     if m:
         return "named", {"pn": m.group(1), "pattern": None, "fp": lib_fp}
+    m = re.search(r"(USB\d{4})-xx-A", lib_fp)
+    if m:
+        return "named", {"pn": m.group(1), "pattern": rf"^{m.group(1)}-[A-Z0-9]{{2}}-A$", "fp": lib_fp}
+    m = re.search(r"Hirose_(U\.FL-R-SMT-1)_", lib_fp) or re.search(r"^SW_SPST_(B3U-[A-Z0-9-]+)$", lib_fp)
+    if m:
+        pn = m.group(1)
+        return "named", {"pn": pn, "pattern": rf"^{re.escape(pn)}(\(\d+\))?$", "fp": lib_fp}
     m = re.search(r"(USB\d{4})-xx-x", lib_fp)
     if m:
         return "named", {"pn": m.group(1), "pattern": rf"^{m.group(1)}-[A-Z0-9]{{2}}-[A-Z0-9]", "fp": lib_fp}
@@ -175,9 +231,9 @@ def _facts(prod):
             "datasheet": S._url(prod.get("DatasheetUrl")), "url": prod.get("ProductUrl") or ""}
 
 
-def _active(prod):
+def _active(prod, stock=True):
     st = ((prod.get("ProductStatus") or {}).get("Status") or "active").lower()
-    return st == "active" and int(prod.get("QuantityAvailable") or 0) > 0
+    return st == "active" and (not stock or int(prod.get("QuantityAvailable") or 0) > 0)
 
 
 def _pkg(pr):
@@ -206,7 +262,7 @@ def check(kind, need, prod):
     """(ok, reasons)."""
     pr = S.params(prod)
     bad, why = [], []
-    if not _active(prod):
+    if not _active(prod, stock=kind != "named"):
         return False, ["not active / not in stock"]
     pk = _pkg(pr)
     if kind == "resistor":
@@ -235,10 +291,52 @@ def check(kind, need, prod):
         else:
             why.append(f"{v:g} V")
         tc = S._pv(pr, "temperature coefficient")
-        if not re.search(r"X5R|X7R|X7S|X6S|X8R|C0G|NP0", tc, re.I):
+        if not re.search(r"C0G|NP0" if need.get("c0g") else r"X5R|X7R|X7S|X6S|X8R|C0G|NP0", tc, re.I):
             bad.append(f"dielectric {tc or '?'}")
         else:
             why.append(tc)
+    elif kind == "inductor":
+        h = henries(S._pv(pr, "inductance"))
+        if not close(h, need["henries"], 0.002):
+            bad.append(f"inductance {S._pv(pr, 'inductance') or '?'}")
+        if not pkg_has_size(pk, need["size"]):
+            bad.append(f"package {pk.strip()}")
+        t = tol_part(S._pv(pr, "tolerance"), need["henries"])
+        lim = need["tol"] / 100 if need.get("tol") else max(0.05, 0.3e-9 / need["henries"]) if need["henries"] < 1e-6 else 0.20
+        if t is None or t > lim + 1e-6:
+            bad.append(f"tolerance {S._pv(pr, 'tolerance') or '?'}")
+        a = S.num(S._pv(pr, "current rating"), "A")
+        if a is None or a < 0.1:
+            bad.append(f"current {S._pv(pr, 'current rating') or '?'}")
+        why += [f"{S._pv(pr, 'tolerance')}", f"{S._pv(pr, 'current rating')}"]
+    elif kind == "bead":
+        z = dk_ohms(S._pv(pr, "impedance @ frequency", "impedance"))
+        if not close(z, need["ohms"], 0.01) or "100 mhz" not in S._pv(pr, "impedance @ frequency", "impedance").lower():
+            bad.append(f"impedance {S._pv(pr, 'impedance') or '?'}")
+        if not pkg_has_size(pk, need["size"]):
+            bad.append(f"package {pk.strip()}")
+        a = S.num(S._pv(pr, "current rating"), "A")
+        if a is None or a < 0.5:
+            bad.append(f"current {S._pv(pr, 'current rating') or '?'} < 0.5 A")
+        why.append(S._pv(pr, "current rating"))
+    elif kind == "crystal":
+        hz = hertz(S._pv(pr, "frequency"))
+        if not close(hz, need["hertz"], 1e-6):
+            bad.append(f"frequency {S._pv(pr, 'frequency') or '?'}")
+        if "crystal" not in (S._pv(pr, "type") or "crystal").lower():
+            bad.append(f"type {S._pv(pr, 'type')}")
+        cl = re.search(r"(\d+(?:\.\d+)?)\s*pF", S._pv(pr, "load capacitance"))
+        if not cl or abs(float(cl.group(1)) - need["cl"]) > 0.01:
+            bad.append(f"load {S._pv(pr, 'load capacitance') or '?'}")
+        ppm = re.search(r"(\d+(?:\.\d+)?)\s*ppm", S._pv(pr, "frequency tolerance"))
+        if not ppm or float(ppm.group(1)) > need["ppm"]:
+            bad.append(f"tolerance {S._pv(pr, 'frequency tolerance') or '?'}")
+        mm = sorted((float(x) for x in re.findall(r"(\d+\.\d+)\s*mm", S._pv(pr, "size / dimension"))[:2]), reverse=True)
+        if len(mm) != 2 or any(abs(a - b) > 0.06 for a, b in zip(mm, need["body"])):
+            bad.append(f"size {S._pv(pr, 'size / dimension') or '?'}")
+        if "4-" not in pk:
+            bad.append(f"package {pk.strip() or '?'}")
+        why += [S._pv(pr, "load capacitance"), S._pv(pr, "frequency tolerance"), S._pv(pr, "esr")]
     elif kind == "ptc":
         h = S.num(S._pv(pr, "current - hold"), "A")
         if not close(h, need["hold"], 0.10):
@@ -258,7 +356,7 @@ def check(kind, need, prod):
         rows = S._pv(pr, "number of rows").strip()
         if rows != str(need["rows"]):
             bad.append(f"rows {rows or '?'}")
-        if "2.54" not in S._pv(pr, "pitch"):
+        if need.get("pitch", "2.54") not in S._pv(pr, "pitch"):
             bad.append(f"pitch {S._pv(pr, 'pitch')}")
         ctype = S._pv(pr, "connector type").lower()
         contact = S._pv(pr, "contact type").lower()
@@ -313,6 +411,8 @@ def check(kind, need, prod):
                 bad.append(f"{f['mpn']} not in the {need['pn']} family")
         elif not norm(f["mpn"]).startswith(norm(need["pn"])):
             bad.append(f"{f['mpn']} is not {need['pn']}")
+        if int(prod.get("QuantityAvailable") or 0) <= 0:
+            why.append("active, but DigiKey has none in stock")
         p = package_ok(need.get("fp", ""), pr)
         if p is False:
             bad.append(f"package {pk.strip()} doesn't match {need.get('fp')}")
@@ -346,12 +446,28 @@ def keywords(kind, need, line):
         c = need["farads"]
         dk = f"{c * 1e6:g}UF" if c >= 1e-8 else f"{c * 1e12:g}PF"
         txt = f"{c * 1e6:g}uF" if c >= 1e-6 else f"{c * 1e9:g}nF" if c >= 1e-9 else f"{c * 1e12:g}pF"
-        return [f"CAP CER {dk} {need['size']}", f"{txt} {need['size']} ceramic capacitor"]
+        out = [f"CAP CER {dk} {need['size']}"]                  # the rating in the words too: the plain search shows the 50 most stocked ones only
+        for v in [x for x in (6.3, 10, 16, 25, 50, 100) if x >= need["vmin"]][:3]:
+            out += [f"CAP CER {dk} {v:g}V {d} {need['size']}" for d in (("C0G/NP0",) if need.get("c0g") else ("X5R", "X7R"))]
+        return out + [f"{txt} {need['size']} ceramic capacitor"]
+    if kind == "inductor":
+        h = need["henries"]
+        txt = f"{h * 1e6:g}UH" if h >= 0.9995e-6 else f"{h * 1e9:g}NH"
+        return [f"FIXED IND {txt} {need['size']}", f"{txt} {need['size']} inductor", f"Murata {txt} {need['size']} inductor"]
+    if kind == "bead":
+        return [f"FERRITE BEAD {need['ohms']:g} OHM {need['size']} 1LN", f"ferrite bead {need['ohms']:g} ohm {need['size']}"]
+    if kind == "crystal":
+        f = f"{need['hertz'] / 1e6:.4f}"
+        return [f"CRYSTAL {f}MHZ {need['cl']:g}PF SMD", f"{need['hertz'] / 1e6:g}MHz crystal {need['cl']:g}pF {need['body'][0]:g}x{need['body'][1]:g}mm"]
     if kind == "ptc":
         return [f"PTC RESET FUSE {need['hold']:g}A {need.get('size', '')}".strip(),
                 f"PTC resettable fuse {need['hold']:g}A {need.get('size', '')}".strip()]
     if kind == "header":
         n = need["rows"] * need["positions"]
+        if need.get("pitch", "2.54") != "2.54":
+            p = float(need["pitch"])
+            return [f"CONN {'RCPT' if need['female'] else 'HEADER'} {'VERT' if need['vertical'] else 'R/A'} {n}POS {p:g}MM",
+                    f"{n} position {'socket' if need['female'] else 'header'} {p:g}mm through hole"]
         if need["female"]:
             return [f"CONN HDR {n}POS 0.1 TIN PCB", f"CONN RCPT {n}POS 0.1", f"female header {n} position 2.54mm",
                     f"{n} position receptacle 2.54mm through hole"]
@@ -395,7 +511,7 @@ def lookup(line, search=None, details=None):
     if kind == "skip":
         out["why"] = [need]
         return out
-    for k in ("ohms", "farads", "hold"):
+    for k in ("ohms", "farads", "hold", "henries"):
         if k in need and (need[k] is None or (k != "ohms" and not need[k])):
             out["why"] = [f"can't read the value {line.get('value')!r}"]
             return out
@@ -408,7 +524,7 @@ def lookup(line, search=None, details=None):
         cat = HEADER_CAT["female" if need["female"] else "male"]
     for kw in keywords(kind, need, line):
         body = {"Keywords": kw, "Limit": 50, "Offset": 0,
-                "FilterOptionsRequest": {"StatusFilter": [{"Id": "0"}], "SearchOptions": ["InStock"]},
+                "FilterOptionsRequest": {"StatusFilter": [{"Id": "0"}], "SearchOptions": [] if kind == "named" else ["InStock"]},
                 "SortOptions": {"Field": "QuantityAvailable", "SortOrder": "Descending"}}
         if cat:
             body["FilterOptionsRequest"]["CategoryFilter"] = [{"Id": cat[0]}]
@@ -445,6 +561,8 @@ def lookup(line, search=None, details=None):
     if not ok:
         out["why"] = [f"no in-stock DigiKey part passed every check ({len(seen)} looked at)"] + rejected[:3]
         return out
+    if kind == "named" and any(f["stock"] > 0 for f in ok):
+        ok = [f for f in ok if f["stock"] > 0]
     if kind in ("resistor",):
         ok.sort(key=lambda f: (0 if "1%" in " ".join(f["why"]) else 1,) + rank(f))
     else:

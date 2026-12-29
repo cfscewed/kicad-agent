@@ -501,8 +501,8 @@ def _label(kind, net, x, y, pin_angle):
             f"(effects (font (size 1.27 1.27)) (justify {just})) (uuid {_q(_uid())}))")
 
 
-def _symbol_instance(lib_id, ref, value, fp, x0, y0, pins, project, path, in_bom=True, extra=None):
-    dnp = "yes" if re.match(r"(DNP|DNF|not fitted)\b", str(value), re.I) else "no"      # plan-fix v1.7: not fitted, not in the BOM
+def _symbol_instance(lib_id, ref, value, fp, x0, y0, pins, project, path, in_bom=True, extra=None, unfitted=False):
+    dnp = "yes" if unfitted or re.match(r"(DNP|DNF|not fitted)\b", str(value), re.I) else "no"      # plan-fix v1.7: not fitted, not in the BOM
     bom = "yes" if in_bom and dnp == "no" else "no"
     hide = " (hide yes)" if ref.startswith("#") else ""
 
@@ -597,7 +597,8 @@ def plain_pages(spec: dict) -> dict:
             body[i] += _symbol_instance(sid, part["ref"], part.get("value", ""), part.get("footprint", ""),
                                         ox, oy, pins, name, paths[i],
                                         extra={"MPN": part.get("mpn"), "Manufacturer": part.get("manufacturer"),
-                                               "DigiKey": part.get("digikey"), "LCSC": part.get("lcsc")})
+                                               "DigiKey": part.get("digikey"), "LCSC": part.get("lcsc")},
+                                        unfitted=bool(part.get("dnp")))
             used = {str(k) for k in part.get("pins", {})}
             for num, (px, py, _a) in pins.items():
                 if str(num) not in used:

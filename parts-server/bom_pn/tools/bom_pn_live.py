@@ -3,7 +3,21 @@ Usage: sudo -E <server python> tools/bom_pn_live.py     prints the part picked f
 import json, os, sys
 sys.path.insert(0, os.environ.get("PM_APP_DIR", "/opt/clusterhub/app"))
 from part_maker import bom_pn as B
-LINES = [
+LINES = [   # first the kinds that are new in v1.8
+    {"key": "L410", "value": "1.1nH", "footprint": "Inductor_SMD:L_0201_0603Metric", "symbol": "Device:L"},
+    {"key": "L406", "value": "24nH", "footprint": "Inductor_SMD:L_0201_0603Metric", "symbol": "Device:L"},
+    {"key": "L401", "value": "12nH", "footprint": "Inductor_SMD:L_0402_1005Metric", "symbol": "Device:L"},
+    {"key": "FB801", "value": "600R", "footprint": "Inductor_SMD:L_0603_1608Metric", "symbol": "Device:FerriteBead"},
+    {"key": "Y201", "value": "32MHz 10ppm CL 10pF", "footprint": "Crystal:Crystal_SMD_2016-4Pin_2.0x1.6mm", "symbol": "Device:Crystal_GND24"},
+    {"key": "Y402", "value": "32MHz 8pF", "footprint": "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm", "symbol": "Device:Crystal_GND24"},
+    {"key": "U201", "value": "STM32C542ECU6", "footprint": "Package_DFN_QFN:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm", "symbol": "Connector_Generic:Conn_01x25"},
+    {"key": "J401", "value": "U.FL ANT A", "footprint": "Connector_Coaxial:U.FL_Hirose_U.FL-R-SMT-1_Vertical", "symbol": "Connector:Conn_Coaxial"},
+    {"key": "J501", "value": "USB-C", "footprint": "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal", "symbol": "Connector:USB_C_Receptacle_USB2.0_16P"},
+    {"key": "SW401", "value": "BOOT", "footprint": "Button_Switch_SMD:SW_SPST_B3U-1000P", "symbol": "Switch:SW_Push"},
+    {"key": "J601", "value": "BM02B-SRSS-TB FAN", "footprint": "Connector_JST:JST_SH_BM02B-SRSS-TB_1x02-1MP_P1.00mm_Vertical", "symbol": "Connector_Generic:Conn_01x02"},
+    {"key": "C301", "value": "1nF C0G", "footprint": "Capacitor_SMD:C_0201_0603Metric", "symbol": "Device:C", "vmin": 25},
+    {"key": "C205", "value": "4.7uF 6.3V", "footprint": "Capacitor_SMD:C_0402_1005Metric", "symbol": "Device:C", "vmin": 10},
+    {"key": "J101", "value": "RX TX 5V GND", "footprint": "Connector_PinHeader_1.27mm:PinHeader_1x04_P1.27mm_Vertical", "symbol": "Connector_Generic:Conn_01x04"},
     {"key": "R 10k", "value": "10k", "footprint": "Resistor_SMD:R_0603_1608Metric", "symbol": "Device:R"},
     {"key": "R 5.1k", "value": "5.1k", "footprint": "Resistor_SMD:R_0603_1608Metric", "symbol": "Device:R"},
     {"key": "C 10uF 1206", "value": "10uF", "footprint": "Capacitor_SMD:C_1206_3216Metric", "symbol": "Device:C", "vmin": 10},

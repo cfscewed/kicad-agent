@@ -12,7 +12,7 @@ import re
 POWER_V = [(re.compile(r"^\+?(\d+)V(\d+)?(?:_|$)", re.I), None),        # 3V3, 5V0, 12V, +5V, 5V0_P1
            (re.compile(r"^\+?(\d+(?:\.\d+)?)V(?:_|$)", re.I), None),
            (re.compile(r"^(VBUS|USB_5V|V5V)", re.I), 5.0), (re.compile(r"^VSYS", re.I), 5.5)]
-BATCH = int(os.environ.get("KICAD_AGENT_BOM_BATCH", "6"))
+BATCH = int(os.environ.get("KICAD_AGENT_BOM_BATCH", "3"))
 SKIP = re.compile(r"SolderJumper|NetTie|MountingHole|Fiducial|TestPoint", re.I)
 
 
@@ -38,6 +38,8 @@ def vmin_for(part):
     sym = (part.get("symbol") or "").split(":", 1)[-1]
     v = part_volts(part)
     if re.match(r"^C(_|$)", sym):
+        if not v and re.search(r"(?<![\w.])\d+(?:\.\d+)?\s*V(?:DC)?\b", str(part.get("value") or ""), re.I):
+            return 0.0                             # plan-fix v1.12: rail not known, but the value states the rating: that one counts
         return max(10.0, round(2 * v, 1)) if v else 25.0
     if re.match(r"^(Polyfuse|Fuse)", sym):
         return max(6.0, round(1.2 * v, 1)) if v else 6.0
@@ -57,7 +59,7 @@ def fill(spec, call_tool, log=lambda *_: None):
         if SKIP.search(" ".join(_key(p))) or str(p.get("symbol", "")).startswith("Mechanical:") \
                 or str(p.get("ref", "")).startswith(("#", "FID", "MH", "TP")):
             continue
-        if p.get("mpn") and p.get("manufacturer") or re.match(r"(DNP|DNF|not fitted)\b", str(p.get("value", "")), re.I):
+        if p.get("mpn") and p.get("manufacturer") or p.get("dnp") or re.match(r"(DNP|DNF|not fitted)\b", str(p.get("value", "")), re.I):
             continue
         groups.setdefault(_key(p), []).append(p)
     if not groups:
@@ -83,7 +85,7 @@ def fill(spec, call_tool, log=lambda *_: None):
                 return f"MFG PN lookup failed ({str(msg)[:160]}); BOM part numbers left blank"
             break
         by_key.update({r.get("key"): r for r in res.get("lines") or []})
-    blank = []
+    blank, none = [], []
     for i, (k, parts) in enumerate(groups.items()):
         r = by_key.get(str(i)) or {}
         refs = ",".join(p.get("ref", "?") for p in parts)
@@ -94,6 +96,8 @@ def fill(spec, call_tool, log=lambda *_: None):
                 p["mpn"], p["manufacturer"] = r["mpn"], r.get("mfr", "")
                 if r.get("digikey"):
                     p["digikey"] = r["digikey"]
+            if r.get("stock") == 0:
+                none.append(f"{refs} {r['mpn']}")
             log(f"[bom] {refs} {k[0]}: {r.get('mfr', '')} {r['mpn']} ({'; '.join(r.get('why') or [])[:120]})")
         else:
             blank.append(f"{refs} ({(r.get('why') or ['no answer'])[0][:70]})")
@@ -102,4 +106,6 @@ def fill(spec, call_tool, log=lambda *_: None):
     msg = f"MFG PN from DigiKey for {found} of {len(groups)} BOM lines"
     if blank:
         msg += "; still blank: " + "; ".join(blank[:12]) + (" ..." if len(blank) > 12 else "")
+    if none:   # plan-fix v1.12
+        msg += "; not in stock at DigiKey now, order early or elsewhere: " + ", ".join(none)
     return msg

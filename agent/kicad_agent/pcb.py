@@ -275,6 +275,9 @@ def make_pcb(spec: dict, folder: Path) -> str:
     files = unpack(proc.stdout, folder)
     if f"{spec['name']}.kicad_pcb" not in files:
         raise RuntimeError(f"the Pi returned no board file (got: {', '.join(files) or 'nothing'})")
+    if f"{spec['name']}-BOM.xlsx" not in files:   # plan-fix v1.12: never leave the BOM of an earlier build beside this board
+        for x in ("xlsx", "csv"):
+            (folder / f"{spec['name']}-BOM.{x}").unlink(missing_ok=True)
     rep = json.loads((folder / "pcb_report.json").read_text(encoding="utf-8"))
     parts = [f"{rep['board']}, {rep['footprints']} footprints placed, {rep['nets']} nets"]
     if rep.get("ready") is False:   # plan-fix v1.7: the verdict comes first
@@ -306,6 +309,9 @@ def make_pcb(spec: dict, folder: Path) -> str:
         parts.append(power_text(copper))
     if (r.get("voltage_drop") or {}).get("text"):
         parts.append(r["voltage_drop"]["text"] + (": " + "; ".join(r["voltage_drop"]["warnings"][:6]) if r["voltage_drop"]["warnings"] else ""))
+    if r.get("bom_missing"):   # plan-fix v1.12
+        from .bom_gate import text as _bom_text
+        parts.append(_bom_text(r["bom_missing"], spec["name"]))
     d = rep.get("drc") or {}
     if "error" in d:
         parts.append("DRC did not run: " + d["error"])
@@ -315,7 +321,7 @@ def make_pcb(spec: dict, folder: Path) -> str:
                         if d.get("violations") else ", no other violations"))
     if r.get("pnp_files"):   # agent-rules v4.7/v4.8
         _c = r.get("pnp_counts") or {}
-        parts.append(f"BOM and PNP files: {', '.join(r['pnp_files'])} ({_c.get('top', 0)} top, "
+        parts.append(f"files for the assembler: {', '.join(r['pnp_files'])} ({_c.get('top', 0)} top, "
                      f"{_c.get('bottom', 0)} bottom parts; origin = board lower-left corner, mm)")
     try:   # agent-rules v3
         _r = rep.get("routing") or {}
@@ -380,6 +386,8 @@ def pcb_for_saved(name: str, board: dict) -> str:
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     _bom_note = ""
     try:   # bom_pn v1: fill MFG PNs for saved designs too, and rewrite the schematic with them
+        from . import board_rules as _BR0, bom_gate as _gate   # plan-fix v1.12: the part numbers of the brief win
+        _gate.apply(spec, _BR0.IDEA)
         from .bom_pn_client import fill as _bom_fill
         from .parts_mcp import call_parts_tool as _cpt
         _bom_note = _bom_fill(spec, _cpt, lambda m: print(m, file=sys.stderr, flush=True))

@@ -13,6 +13,7 @@ coordinates as text with "mm" (4 decimals), Layer Top/Bottom, Rotation a number.
 Fiducials (FID*), mounting holes (MH*/H*), test pads and copper-only parts (solder jumpers) are left out of both.
 Each .xlsx also gets a .csv twin with the same columns. Standard library only, so it runs in the KiCad image and the CI image alike."""
 import csv
+import os
 import re
 import sys
 import zipfile
@@ -179,8 +180,21 @@ def group_bom(parts):
 
 
 def missing_pn(rows):
-    """BOM lines (from group_bom) with no MFG PN."""
-    return [",".join(sorted(r[1], key=ref_key)) for r in rows if not r[4]]
+    """BOM lines (from group_bom) with no manufacturer or no MFG PN: "L401,L601 (12nH, L_0402_1005Metric)"."""
+    return [f"{','.join(sorted(r[1], key=ref_key))} ({r[0]}, {r[2]})" for r in rows if not str(r[3] or "").strip() or not str(r[4] or "").strip()]
+
+
+def release_bom(rows, dst):
+    """Writes the BOM only when every line is complete (plan-fix v1.12). Otherwise removes the files of an earlier build and returns the lines
+    that are not."""
+    miss = missing_pn(rows)
+    if not miss:
+        write_bom_xlsx(rows, dst)
+        return []
+    for f in (dst, dst[:-5] + ".csv"):
+        if os.path.exists(f):
+            os.remove(f)
+    return miss
 
 
 MPN_KEYS = ("mpn", "mfg pn", "mfr pn", "mfr part", "mfr. part #", "manufacturer part number", "manufacturer_part_number",
@@ -213,8 +227,10 @@ if __name__ == "__main__":
         print(f"jlcfab: PNP {n} parts -> {a[2]}")
     elif len(a) == 3 and a[0] == "bom":
         rows = group_bom(rows_from_bom_csv(a[1]))
-        n = write_bom_xlsx(rows, a[2])
-        miss = missing_pn(rows)
-        print(f"jlcfab: BOM {n} lines -> {a[2]}" + (f"; {len(miss)} lines have no MFG PN: {'; '.join(miss)}" if miss else ""))
+        miss = release_bom(rows, a[2])
+        if miss:
+            print(f"jlcfab: BOM NOT WRITTEN, {len(miss)} of {len(rows)} lines have no manufacturer or MFG PN: {'; '.join(miss)}")
+            sys.exit(3)
+        print(f"jlcfab: BOM {len(rows)} lines -> {a[2]}")
     else:
         sys.exit(__doc__)

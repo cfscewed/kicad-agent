@@ -1,4 +1,4 @@
-# bom_pn v1.7 - MFG PN + manufacturer for every BOM line (cnat parts server)
+# bom_pn v1.8 - MFG PN + manufacturer for every BOM line (cnat parts server)
 
 New tool `bom_parts` on cnat's parts server (next to find_parts, same DigiKey keys in /etc/clusterhub.env).
 The KiCad agent (agent-rules v5.0) sends each BOM line (value, footprint, symbol, voltage it must stand);
@@ -44,3 +44,8 @@ v1.7: found on stm32-dual-lr2021. DigiKey writes 01005 parts as "01005 (0402 Met
 the inch size counts now. A voltage written in the value ("4.7uF 100V") is now the least rating accepted. A fuse or inductor
 with a part number in its value ("0451003.MRL 3A 125V") gets exactly that part; a plain fuse is no longer matched with a
 resettable PTC. 0 ohm links are found.
+
+v1.8: 17 lines stayed empty on elrs-gemini-lr2021. New kinds: chip inductors by value (12nH, 4.7uH), ferrite beads (600R), 4-pin crystals (the load
+capacitance must be in the value: "32MHz 10ppm CL 10pF"), 1.27 and 2.00 mm pin headers, U.FL-R-SMT-1, Omron B3U buttons, GCT USB4105, JST BM sockets.
+C0G in a value, and every value up to 100 pF, now gets a C0G part only. Capacitors are also searched with their voltage in the words. A named chip that
+DigiKey lists as active but has none of now gets its manufacturer and number, with stock 0. Run the live check after the install.

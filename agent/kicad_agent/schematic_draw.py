@@ -1562,7 +1562,7 @@ def _field(name, text, x, y, just, rot, mir, size=1.27):
 def _instance(lib, ref, value, i, unit, nums, project, path, part=None, power=False):
     x, y, rot = mm(i["x"]), mm(i["y"]), i["rot"]
     val = str(value)
-    dnp = "yes" if re.match(r"(DNP|DNF|not fitted)\b", val, re.I) else "no"
+    dnp = "yes" if part and part.p.get("dnp") or re.match(r"(DNP|DNF|not fitted)\b", val, re.I) else "no"
     bom = "no" if power or dnp == "yes" else "yes"
     out = [f"  (symbol (lib_id {S._q(lib)}) (at {x} {y} {rot})" + (" (mirror y)" if i["mir"] else "") + f" (unit {unit})",
            f"    (exclude_from_sim no) (in_bom {bom}) (on_board yes) (dnp {dnp})", f"    (uuid {S._q(S._uid())})"]

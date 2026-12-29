@@ -2,7 +2,7 @@
 
 Turns a board description into a KiCad 9 schematic and PCB, using a local LLM (Qwen through llama.cpp). It splits the
 brief into modules, designs each one, applies the board rules, places and routes the PCB, and saves the project to the
-NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.11.1.
+NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.12.
 
 ## What is where
 
@@ -58,6 +58,7 @@ On LLM-Machine, in `~/kicad-agent`, with `LLAMA_API_KEY` set:
 .venv/bin/python3 rebuild_pcb.py <design> --save-only
 .venv/bin/python3 add_teardrops.py <design or file.kicad_pcb>
 .venv/bin/python3 review_design.py <design> [brief.md]
+.venv/bin/python3 complete_bom.py <design> [brief.md]
 ```
 
 `LLAMA_URL` (default `http://127.0.0.1:8090`) changes the model server.
