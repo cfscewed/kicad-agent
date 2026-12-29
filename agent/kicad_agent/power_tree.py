@@ -96,9 +96,15 @@ def currents_given(text):
 def stack_given(text, layers):
     h, er = STACKS.get(layers, (None, None)) if layers >= 4 else (None, None)
     s = {"h": h, "er": er, "outer_um": 35.0, "inner_um": 15.2, "mask_um": 15.0, "from": "JLCPCB's usual 1.6 mm stack, assumed"}
+    from . import fab_rules   # plan-fix v1.15: "2 oz copper" anywhere in the brief
+    oz = fab_rules.copper_oz(text)
+    if oz:
+        s["outer_um"] = min(210.0, max(5.0, 35.0 * oz))
     for r in _table(text, "stack-?up"):
         m = re.search(r"\d+(?:\.\d+)?", r[1])
         name = r[0].lower()
+        if re.search(r"\b(board|pcb|total|overall|finished)\b", name):   # the thickness of the whole board is not the height above the ground layer
+            continue
         key = "mask_um" if "mask" in name else "er" if re.search(r"constant|\ber\b|dk|εr", name) else "inner_um" if "inner" in name and re.search(r"copper|cu", name) \
             else "outer_um" if re.search(r"copper|cu", name) else "h" if re.search(r"dielectric|prepreg|thick|height|distance", name) else None
         if m and key:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds only the PCB of a saved design again: the model plans the layout, the Pi places, measures and routes.
+"""Builds only the PCB of a saved design again: the model plans the layout, KiCad places, measures and routes.
 Usage: python3 rebuild_pcb.py <design name> ["comments, for example: put J901 on the right edge, Y801 closer to U801"]
        python3 rebuild_pcb.py <design name> --plan-only      only the layout plan and its score, nothing is saved
        python3 rebuild_pcb.py <design name> --save-only      copies a finished design to the NAS and Forgejo again, builds nothing"""
@@ -38,7 +38,7 @@ if "--plan-only" in sys.argv:
     board_rules.add_layout(spec)
     if hints:
         spec["board"]["layout"]["hints"] = hints
-    best, check, report = layout_step.improve(spec, lambda h: pcb.measure_layout(spec, h))
+    best, check, report = layout_step.improve(spec, lambda h: pcb.measure_layout(spec, h), at_once=pcb.tries_at_once)
     print("Scores, 0 is best:", ", ".join(report))
     print("Plan:", json.dumps(layout_step.as_plan(best), indent=1))
     print(layout_step.findings_text({**check, "map": None}))

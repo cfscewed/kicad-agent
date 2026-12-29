@@ -77,7 +77,7 @@ PASS = re.compile(r"Auto-routing pass #(\d+).*?completed in ([\d.]+) (\w+).*?\((
 
 
 class PiLog:
-    """Reads what the build on the Pi prints and says the parts of it that matter. quiet: a trial placement."""
+    """Reads what the build prints and says the parts of it that matter. quiet: a trial placement."""
 
     def __init__(self, quiet=False, now=time.monotonic):
         self.quiet, self.now, self.best, self.seen = quiet, now, None, ""

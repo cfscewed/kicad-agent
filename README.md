@@ -2,7 +2,7 @@
 
 Turns a board description into a KiCad 9 schematic and PCB, using a local LLM (Qwen through llama.cpp). It splits the
 brief into modules, designs each one, applies the board rules, places and routes the PCB, and saves the project to the
-NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.12.
+NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.15.
 
 ## What is where
 
@@ -13,12 +13,13 @@ NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.12.
 | `parts-server/part_maker/` | cnat | Makes missing symbols and footprints from datasheets, with checks |
 | `parts-server/bom_pn/` | cnat | Manufacturer part numbers for every BOM line, from DigiKey |
 | `freerouting/` | cnat | Installs the autorouter |
+| `windows-worker/` | Windows PC | Optional: places and routes boards when LLM-Machine can't |
 | `ci/` | cnat | KiCad container for Forgejo Actions: ERC, DRC, Gerbers, renders, BOM and PNP files |
 | `brief-builder/` | cnat | Web page that turns a prompt into the .md brief for the agent |
 | `docs/` | | Notes for each update, with all settings |
 
-`pcb_build.py`, `pcb_placer.py`, `pcb_check.py`, `pcb_fix.py`, `copper.py`, `power_tree.py` and `teardrops.py` are in the agent, but the agent sends them to cnat over SSH and
-runs them there in the KiCad container.
+`pcb_build.py`, `pcb_placer.py`, `pcb_check.py`, `pcb_fix.py`, `copper.py`, `power_tree.py`, `fab_rules.py` and `teardrops.py` are in the agent and run in a KiCad container:
+on LLM-Machine, else on a Windows PC, else on cnat (see [plan-fix v1.13](docs/plan-fix-v1.13.md)).
 
 The 8080 web page that starts the agent is a separate repo, `llm-dashboard`. The files in `parts-server/app/` are the
 part of ClusterHub that the parts server needs, not all of ClusterHub.
@@ -44,6 +45,8 @@ On a machine that never had the agent, also:
 1. Copy the four files in `agent/config/` to `~/.config/kicad-agent/` without `.example`, fill them in, `chmod 600` them.
 2. Set up SSH without a password from LLM-Machine to cnat, for a user in cnat's docker group.
 3. Install `smbclient`, `git`, `ngspice` and the KiCad libraries.
+
+On LLM-Machine, once: `bash ~/kicad-agent/setup_kicad_host.sh`. It gets the KiCad container and Freerouting, so boards are built there.
 
 On cnat, once: `bash freerouting/install-freerouting.sh`, and build the CI image with `docker build -t kicad-ci:latest ci`.
 `part_maker` and `bom_pn` have their own `install_cnat.sh`. They need an existing ClusterHub in `/opt/clusterhub`.

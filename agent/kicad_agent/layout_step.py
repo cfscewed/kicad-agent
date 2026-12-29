@@ -2,7 +2,7 @@
 
 1. The model reads LAYOUT_GUIDE.md, the user's own rules, the user's request and the netlist, and writes a layout plan (JSON).
 2. Code checks the plan: unknown parts, chips on the bottom and similar are thrown out.
-3. The Pi places the board with the plan and measures it against the rules (pcb_check.py): a score and a list of findings.
+3. KiCad places the board with the plan and measures it against the rules (pcb_check.py): a score and a list of findings.
 4. The model gets the findings and changes the plan. A change stays only when the score gets better; a plan that makes the board worse is
    taken apart and its changes are tried one by one.
 The board without any plan is always one of the candidates, so the model can improve a board but not make it worse.
@@ -335,9 +335,23 @@ def request_text(most=6000):
     return ("".join(about)[:most * 2 // 3] + "\n" + "".join(s for s in parts if s not in about))[:most]
 
 
-def improve(spec, measure, ask=ask, rounds=None):
+def ahead(place, todo, best_h, most):   # plan-fix v1.13
+    """Places the first changes in todo at the same time, each on its own on top of the same plan. Returns a check or an error for each."""
+    from concurrent.futures import ThreadPoolExecutor
+    def one(piece):
+        try:
+            return place(merge(best_h, piece))
+        except Exception as e:
+            return e
+    with ThreadPoolExecutor(max_workers=max(1, most)) as pool:
+        return list(pool.map(one, todo[:most]))
+
+
+def improve(spec, measure, ask=ask, rounds=None, at_once=None):
     """measure(hints) places the board and returns its layout_check.json. Returns (best hints, best check, report lines).
-    A whole plan is tried first. When it makes the board worse, its changes are tried one by one and the good ones stay."""
+    A whole plan is tried first. When it makes the board worse, its changes are tried one by one and the good ones stay.
+    at_once(): how many boards can be placed at the same time (plan-fix v1.13). The changes are still judged in their order and against the
+    best board so far, so the result is the same as one after another: when a change is kept, the ones placed beside it are placed again."""
     rounds = ROUNDS if rounds is None else rounds
     report, left = [], [TRIALS]
     start = ((spec.get("board") or {}).get("layout") or {}).get("hints")
@@ -404,6 +418,7 @@ def improve(spec, measure, ask=ask, rounds=None):
         parts, todo = pieces(new), [new]
         if len(parts) > 1:
             todo += parts
+        done = {}                                               # plan-fix v1.13: placed ahead on top of the present plan
         for i, piece in enumerate(todo):
             if left[0] <= 0:
                 log("no more boards to try")
@@ -411,7 +426,18 @@ def improve(spec, measure, ask=ask, rounds=None):
             what = "the whole plan" if i == 0 else name(piece)
             hints = merge(best_h, piece)
             try:
-                got = place(hints)
+                if i and at_once and i not in done:
+                    n = min(at_once(), left[0], len(todo) - i)
+                    if n > 1:
+                        log(f"round {k + 1}: trying {n} changes at the same time: " + "; ".join(name(x) for x in todo[i:i + n]))
+                    done = {i + a: c for a, c in enumerate(ahead(measure, todo[i:], best_h, n))}
+                if i in done:
+                    left[0] -= 1
+                    got = done.pop(i)
+                    if isinstance(got, Exception):
+                        raise got
+                else:
+                    got = place(hints)
             except Exception as e:
                 log(f"round {k + 1}: could not place {what} ({str(e)[:200]})")
                 failed.append(f"{name(piece)}: could not be placed")
@@ -420,7 +446,7 @@ def improve(spec, measure, ask=ask, rounds=None):
             log(f"round {k + 1}: {what}: score {got['score']}, {'kept' if better else 'worse than ' + str(best['score']) + ', taken back'}")
             report.append(f"{got['score']}{'' if better else ' (taken back)'}")
             if better:
-                best_h, best = hints, got
+                best_h, best, done = hints, got, {}
                 if i == 0:
                     break
             elif i or len(todo) == 1:

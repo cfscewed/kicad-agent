@@ -19,7 +19,7 @@ if [ ! -f "$CFG/machines.env" ] && [ -f "$K/pcb.py" ]; then
   else echo "Make $CFG/machines.env first (see config/machines.env.example). Nothing changed."; exit 1; fi
 fi
 # import the new code before touching the installed one
-(cd "$HERE" && PYTHONDONTWRITEBYTECODE=1 "$PY" -c 'from kicad_agent import planner, brief_plan, board_rules, pcb, layout_step, part_step, whole_check, power_tree, design_review, simulate, bom_gate') \
+(cd "$HERE" && PYTHONDONTWRITEBYTECODE=1 "$PY" -c 'from kicad_agent import planner, brief_plan, board_rules, pcb, layout_step, part_step, whole_check, power_tree, design_review, simulate, bom_gate, fab_rules, kicad_host') \
   || { echo "The new code does not import. Nothing changed."; exit 1; }
 if [ -d "$K" ]; then
   BK="$AG/backups/repo-install-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$BK"
@@ -39,10 +39,11 @@ if [ -d "$K" ]; then
 fi
 mkdir -p "$K" "$AG/tools"
 cp "$HERE"/kicad_agent/*.py "$HERE"/kicad_agent/*.json "$HERE"/kicad_agent/*.md "$K/"
-cp "$HERE/run.py" "$HERE/rebuild_pcb.py" "$HERE/redraw_schematic.py" "$HERE/add_teardrops.py" "$HERE/review_design.py" "$HERE/complete_bom.py" "$HERE/sample_spec.json" "$AG/"; cp "$HERE"/tools/*.py "$AG/tools/"
+cp "$HERE/run.py" "$HERE/rebuild_pcb.py" "$HERE/redraw_schematic.py" "$HERE/add_teardrops.py" "$HERE/review_design.py" "$HERE/complete_bom.py" "$HERE/setup_kicad_host.sh" "$HERE/sample_spec.json" "$AG/"; cp "$HERE"/tools/*.py "$AG/tools/"
 [ -f "$AG/my_layout_rules.md" ] || cp "$HERE/my_layout_rules.md" "$AG/"
 mkdir -p "$CFG"; chmod 700 "$CFG"
 for f in machines.env parts.env forgejo.env nas.cred; do [ -f "$CFG/$f" ] || echo "Still needed: $CFG/$f (see config/$f.example)"; done
 command -v ngspice >/dev/null || echo "Recommended: sudo apt install ngspice (without it the power-up simulation is skipped)"
 echo "Installed the KiCad agent in $AG."
+echo "To build boards on this machine and not on the Pi, once: bash $AG/setup_kicad_host.sh"
 if [ -f "$AG/rollback_repo_install.sh" ]; then echo "Undo: bash $AG/rollback_repo_install.sh"; fi

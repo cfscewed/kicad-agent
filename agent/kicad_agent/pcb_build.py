@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 
+import fab_rules
 import pcbnew
 
 FP_ROOTS = ["/nas-libs", "/opt/kicad-libs/footprints", "/usr/share/kicad/footprints"]
@@ -49,6 +50,7 @@ EDGE_SET_BACK = 0.3      # mm from an edge connector's body to the board edge
 PICO_L, PICO_W, PICO_ROWS, PICO_PITCH = 51.0, 21.0, 17.78, 2.54
 PICO_END = (PICO_L - 19 * PICO_PITCH) / 2          # 1.37 mm from the Pico's short edge to pin 1 / 20
 TRACK, POWER_TRACK, CLEARANCE = 0.25, 0.5, 0.2      # mm
+LIMITS = None             # what the board house can make (plan-fix v1.15, fab_rules.py); None = the rules from before
 EDGE_COPPER = 0.5         # mm from tracks to the board edge
 
 
@@ -452,7 +454,7 @@ def rf_fence(board, rf, ground="GND", pitch=2.0, keep=()):
             for side in (1, -1):
                 x = pcbnew.ToMM(a.x) + ux * s - uy * off * side - ORIGIN[0]
                 y = pcbnew.ToMM(a.y) + uy * s + ux * off * side - ORIGIN[1]
-                if _pad_clear(board, x, y, 0.25, info.GetNetCode(), keep=keep, clearance=0.25):
+                if _pad_clear(board, x, y, _via_r(0.5), info.GetNetCode(), keep=keep, clearance=0.25):
                     _new_via(board, x, y, info, 0.5, 0.3)
                     n += 1
     return n
@@ -2419,7 +2421,7 @@ def _readable_refs(board, width, height, side, sizes, hidden):
         for size in sizes:
             if size:
                 t.SetTextSize(pcbnew.VECTOR2I(mm(size), mm(size)))
-                t.SetTextThickness(mm(0.15 if size > 0.75 else 0.12))
+                t.SetTextThickness(mm(fab_rules.SILK))
             for ang in (0.0, 90.0):
                 try:
                     t.SetTextAngle(pcbnew.EDA_ANGLE(ang, pcbnew.DEGREES_T))
@@ -2905,9 +2907,15 @@ def _pad_clear(board, x, y, r, net, skip_fp=None, clearance=0.25, keep=(), skip_
     return True
 
 
+def _via_r(size):   # plan-fix v1.15
+    """Radius of the via that is really drawn when this size is asked for."""
+    return fab_rules.via(LIMITS, size, 0.3)[0] / 2
+
+
 def _new_via(board, x, y, net, size=0.6, drill=0.3):
-    if FINE[1][1] < 0.3:
+    if FINE[1][1] < 0.3 and TINY:
         size, drill = FINE[1]
+    size, drill = fab_rules.via(LIMITS, size, drill)   # plan-fix v1.15
     v = pcbnew.PCB_VIA(board)
     v.SetPosition(at(x, y))
     v.SetWidth(mm(size))
@@ -2970,7 +2978,7 @@ def ground_vias(board, net_name="GND", keep=(), joined=(), chips=None):
                     vx, vy = cx + dx * (half + extra), cy + dy * (half + extra)
                     if tight and dx and dy:
                         vx, vy = cx + dx * (hw + extra * 0.7), cy + dy * (hh + extra * 0.7)
-                    if not _pad_clear(board, vx, vy, FINE[1][0] / 2 if tight else 0.25 if fine else 0.3, net, skip_fp=None, keep=() if tight else keep,
+                    if not _pad_clear(board, vx, vy, FINE[1][0] / 2 if tight else _via_r(0.5) if fine else _via_r(0.6), net, skip_fp=None, keep=() if tight else keep,
                                       clearance=FINE[2] + 0.02 if tight else 0.2 if fine else 0.25):
                         continue
                     # the joining track must clear other copper too
@@ -3933,7 +3941,7 @@ def pin_vias(board, power, keep=(), group=None, reach=5.0):
         spots.sort(key=lambda s: math.hypot(s[0] - pcbnew.ToMM(pb.x) + ORIGIN[0], s[1] - pcbnew.ToMM(pb.y) + ORIGIN[1]))
         for vx, vy in spots:
             old = ka in used
-            if not old and not _pad_clear(board, vx, vy, min(0.25, FINE[1][0] / 2), net.GetNetCode(), clearance=CLEARANCE, keep=() if EXEMPT.get("under_parts") else keep):
+            if not old and not _pad_clear(board, vx, vy, min(_via_r(0.5), FINE[1][0] / 2), net.GetNetCode(), clearance=CLEARANCE, keep=() if EXEMPT.get("under_parts") else keep):
                 continue
             made = [] if old else [_new_track(board, _copy(pa), at(vx, vy), net, wa, pcbnew.F_Cu)]
             v = at(vx, vy)
@@ -4030,7 +4038,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     except Exception:
         pass
     try:
-        if use_modules(spec, layout):
+        if use_modules(spec, layout) or LIMITS and LIMITS["finer"]:   # plan-fix v1.15
             nc = ds.m_NetSettings.GetDefaultNetclass()
             nc.SetTrackWidth(mm(FINE[0]))
             nc.SetClearance(mm(FINE[2]))
@@ -4048,6 +4056,8 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
             ds.m_CopperEdgeClearance = mm(float(EXEMPT.get("edge") or (0.3 if TINY else 0.5)))
     except Exception:
         pass
+    fab_rules.settings(pcbnew, ds, LIMITS)   # plan-fix v1.15
+    fab_pads = []
 
     nets = {}
     for net in sorted({n for p in spec["parts"] for n in (p.get("pins") or {}).values()}):
@@ -4086,6 +4096,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                     txt.SetVisible(False)
                 except Exception:
                     pass
+        fab_pads += fab_rules.pads(pcbnew, fp, LIMITS)
         board.Add(fp)
         if EXEMPT.get("under_parts"):
             loosen(fp)
@@ -4487,11 +4498,12 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                 routing["switch_nets"] = widen_power(dsn, sorted(n for n in sw if sw[n] == pcbnew.F_Cu), "SWITCH", POWER_TRACK, "F.Cu")
                 if any(L == pcbnew.B_Cu for L in sw.values()):
                     routing["switch_nets_bottom"] = widen_power(dsn, sorted(n for n in sw if sw[n] == pcbnew.B_Cu), "SWITCHB", POWER_TRACK, "B.Cu")
-            dsn_rules(dsn, FINE[2] if modules else 0.25, 1.5 if modules and layers >= 4 else BOTTOM_COST)     # layer 2 is the ground plane
+            finer = modules or bool(LIMITS and LIMITS["finer"])
+            dsn_rules(dsn, FINE[2] if finer else 0.25, 1.5 if modules and layers >= 4 else BOTTOM_COST)     # layer 2 is the ground plane
             routing["outlines_dropped"] = drop_outlines(dsn)   # plan-fix v1
             if EXEMPT.get("under_parts"):                    # the brief allows vias and tracks under parts
                 dsn_vias_in_pads(dsn)
-            routing["via_keepouts"] = 0 if EXEMPT.get("under_parts") else add_via_keepouts(dsn, via_keepouts(board, extra_keep, -FINE[2] if modules else 0.25))
+            routing["via_keepouts"] = 0 if EXEMPT.get("under_parts") else add_via_keepouts(dsn, via_keepouts(board, extra_keep, -FINE[2] if modules else FINE[2] if finer else 0.25))
             routing["usb_pairs_top_only"] = usb_dsn_class(dsn, pairs, *(("F.Cu B.Cu", 0.2) if modules else ()))
             e = EDGE_COPPER + 0.05                # board edge: tracks keep 0.5 mm + clearance off the edge
             routing["copper_keepouts"] = add_wire_keepouts(dsn, wire_keep + [(0, 0, width, e), (0, height - e, width, height),
@@ -4772,6 +4784,13 @@ def finish(spec, width, height, layers, out_dir):
         if long_bottom:
             state["notes"].append(f"{len(long_bottom)} bottom-layer tracks over 10 mm cut the ground plane: "
                                   + ", ".join(sorted({t.GetNetname() for t in long_bottom})))
+    try:   # plan-fix v1.15
+        routing["silk_lines_widened"], cut_ = fab_rules.silk(pcbnew, board, LIMITS), []
+        if LIMITS:
+            fab_rules.paste(pcbnew, board, True, cut_)
+        routing["paste_openings_reduced"] = sorted(set(cut_))
+    except Exception as e:
+        state["problems"].append(f"silkscreen and stencil not adjusted to the board house: {str(e)[:160]}")
     try:
         mv, sh, bad = readable_refs(board, width, height, bool(state.get("kinds")))
         if state.get("kinds") and HIDDEN:
@@ -4885,6 +4904,15 @@ def finish(spec, width, height, layers, out_dir):
             pass
     step("KiCad's rule check")
     checked = drc(path, out_dir)
+    lay_fab = ((spec.get("board") or {}).get("layout") or {}).get("fab") or {}   # plan-fix v1.15
+    routing["fab"] = {"text": fab_rules.text(LIMITS), "cannot_make": fab_rules.check(pcbnew, check, LIMITS), "limits": LIMITS}
+    try:
+        with open(os.path.join(out_dir, "drc.json"), encoding="utf-8") as f_:
+            routing["fab"]["cannot_make"].update(fab_rules.gaps(json.load(f_), LIMITS))
+    except Exception as e:
+        state["notes"].append(f"WARNING gaps not compared with the board house's limits: {str(e)[:120]}")
+    if lay_fab.get("note"):
+        state["notes"].append("WARNING " + lay_fab["note"])
     thin = too_thin(check, FINE[0]) if routing.get("imported") else []
     if thin:
         state.setdefault("problems", []).append(f"tracks thinner than {FINE[0]:g} mm: " + ", ".join(thin))
@@ -4955,6 +4983,8 @@ def verdict(report, score):
     miss = (report.get("routing") or {}).get("bom_missing") or []
     if miss:   # plan-fix v1.12
         why.append(f"the BOM is not released, {len(miss)} lines have no manufacturer or part number")
+    for k, at_ in ((((report.get("routing") or {}).get("fab") or {}).get("cannot_make")) or {}).items():   # plan-fix v1.15
+        why.append(f"the board house can't make {len(at_)} x {k} ({', '.join(at_[:4])}{', ...' if len(at_) > 4 else ''})")
     kinds = d.get("violations") or {}
     for k, text in (("shorting_items", "short circuits"), ("tracks_crossing", "crossing tracks"), ("items_not_allowed", "tracks or vias in a keep-out area"),
                     ("copper_edge_clearance", "copper too close to the board edge"), ("track_width", "tracks below the smallest width")):
@@ -5038,6 +5068,21 @@ def main():
     spec = json.load(open(spec_path, encoding="utf-8"))
     hints = ((spec.get("board") or {}).get("layout") or {}).get("hints") or {}
     exemptions(hints if TINY else {k: v for k, v in hints.items() if k != "exempt"})     # a bigger board keeps the standard rules
+    global LIMITS, CLEARANCE, EDGE_COPPER   # plan-fix v1.15: nothing below what the board house can make, also not by an exemption
+    LIMITS = fab_rules.limits(((spec.get("board") or {}).get("layout") or {}).get("fab"), layers)
+    if LIMITS and (LIMITS["extended"] or LIMITS["drills"]) and not EXEMPT:
+        FINE = fab_rules.extended_values(LIMITS)
+    elif LIMITS and LIMITS["finer"] and not EXEMPT:
+        FINE = (LIMITS["track"], (0.46, 0.254), LIMITS["gap"])
+    wanted, FINE = FINE, fab_rules.fine(LIMITS, FINE)
+    if LIMITS:
+        if LIMITS["finer"] and not EXEMPT:
+            CLEARANCE = 0.15                 # finer rules: tracks may pass closer to the pins
+        CLEARANCE, EDGE_COPPER = max(CLEARANCE, FINE[2]), max(EDGE_COPPER, LIMITS["edge"])
+        if stage in ("place", "all"):
+            step(fab_rules.text(LIMITS))
+            if FINE != wanted:
+                step(f"raised for it: track {wanted[0]:g} to {FINE[0]:g}, via {wanted[1][0]:g}/{wanted[1][1]:g} to {FINE[1][0]:g}/{FINE[1][1]:g}, gap {wanted[2]:g} to {FINE[2]:g} mm")
     rf_width((spec.get("board") or {}).get("layout") or {})
     if hints.get("exempt") and not TINY:
         print(f"the exemptions in the brief are for 6-layer boards up to {TINY_MM:g} x {TINY_MM:g} mm: not used here", file=sys.stderr, flush=True)
