@@ -2,7 +2,7 @@
 
 Turns a board description into a KiCad 9 schematic and PCB, using a local LLM (Qwen through llama.cpp). It splits the
 brief into modules, designs each one, applies the board rules, places and routes the PCB, and saves the project to the
-NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.10.
+NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.11.1.
 
 ## What is where
 
@@ -17,7 +17,7 @@ NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.10.
 | `brief-builder/` | cnat | Web page that turns a prompt into the .md brief for the agent |
 | `docs/` | | Notes for each update, with all settings |
 
-`pcb_build.py`, `pcb_placer.py`, `pcb_check.py` and `teardrops.py` are in the agent, but the agent sends them to cnat over SSH and
+`pcb_build.py`, `pcb_placer.py`, `pcb_check.py`, `pcb_fix.py`, `copper.py`, `power_tree.py` and `teardrops.py` are in the agent, but the agent sends them to cnat over SSH and
 runs them there in the KiCad container.
 
 The 8080 web page that starts the agent is a separate repo, `llm-dashboard`. The files in `parts-server/app/` are the
@@ -43,7 +43,7 @@ On a machine that never had the agent, also:
 
 1. Copy the four files in `agent/config/` to `~/.config/kicad-agent/` without `.example`, fill them in, `chmod 600` them.
 2. Set up SSH without a password from LLM-Machine to cnat, for a user in cnat's docker group.
-3. Install `smbclient`, `git` and the KiCad libraries.
+3. Install `smbclient`, `git`, `ngspice` and the KiCad libraries.
 
 On cnat, once: `bash freerouting/install-freerouting.sh`, and build the CI image with `docker build -t kicad-ci:latest ci`.
 `part_maker` and `bom_pn` have their own `install_cnat.sh`. They need an existing ClusterHub in `/opt/clusterhub`.
@@ -57,6 +57,7 @@ On LLM-Machine, in `~/kicad-agent`, with `LLAMA_API_KEY` set:
 .venv/bin/python3 rebuild_pcb.py <design> "put J901 on the right edge"
 .venv/bin/python3 rebuild_pcb.py <design> --save-only
 .venv/bin/python3 add_teardrops.py <design or file.kicad_pcb>
+.venv/bin/python3 review_design.py <design> [brief.md]
 ```
 
 `LLAMA_URL` (default `http://127.0.0.1:8090`) changes the model server.

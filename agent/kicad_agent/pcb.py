@@ -26,6 +26,10 @@ ROUTE_PASSES = int(os.environ.get("FREEROUTING_PASSES", "60"))
 ROUTE_SECONDS = int(os.environ.get("FREEROUTING_SECONDS", "900"))
 KEEP = KEEP + (".csv",)   # agent-rules v4.7: + PnP .csv
 KEEP = KEEP + (".xlsx",)   # agent-rules v4.8: + JLCPCB .xlsx
+# plan-fix v1.11: connections still open: small parts make room, and when that is not enough the board is placed and routed again
+FIX_SECONDS = int(os.environ.get("KICAD_AGENT_FIX_SECONDS", "900"))      # per round, for moving small parts; 0 = off
+ROUNDS = max(1, int(os.environ.get("KICAD_AGENT_ROUTE_ROUNDS", "3")))     # at most this many rounds of placing and routing; the best board is kept
+LOOP_MINUTES = int(os.environ.get("KICAD_AGENT_LOOP_MINUTES", "240"))    # no new round starts when it would end later than this
 LAYER_COUNTS = (1, 2, 4, 6, 8, 10, 12)
 
 
@@ -50,15 +54,20 @@ free=$(awk '/MemAvailable/ {{print int($2/1024)}}' /proc/meminfo)
 if [ "$free" -lt 1200 ]; then echo "the Pi has only $free MB of free memory, 1200 MB are needed" >&2; exit 1; fi
 heap=$((free - 700)); [ $heap -lt 1400 ] || heap=1400
 NAS=""; [ -d /mnt/nas/clusterhub/kicad-libs ] && NAS="-v /mnt/nas/clusterhub/kicad-libs:/nas-libs:ro"
-KI() {{ docker run --rm --cpu-shares 256 --oom-score-adj 800 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$d:/work" \\
+KI() {{ docker run --rm --cpu-shares 256 --oom-score-adj 800 --user "$(id -u):$(id -g)" -e HOME=/tmp -e KICAD_FIX_SECONDS={fix} -v "$d:/work" \\
   -v /opt/kicad-libs:/opt/kicad-libs:ro $NAS --entrypoint python3 {image} \\
   /work/pcb_build.py /work/spec.json {w} {h} {layers} /work/out "$@" >&2; }}
+KX() {{ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$d:/work" --entrypoint python3 {image} /work/pcb_build.py "$@" >&2; }}
 JAR="{jar}"
 if [ "{route}" = check ]; then KI check   # plan-fix v1.6: place and measure only
 elif [ "{route}" = 1 ] && [ -f "$JAR" ]; then
-  KI place
+ round=1; began=$(date +%s)
+ while :; do   # plan-fix v1.11: rounds of placing, routing and making room, until nothing is open
+  t0=$(date +%s)
+  if ! KI place; then [ $round -gt 1 ] || exit 1; fi
+  lim={rsec}; if [ $round -gt 1 ] && [ $lim -gt 2700 ]; then lim=2700; fi   # plan-fix v1.11: later rounds route for at most 45 minutes
   if [ -f "$d/out/route.dsn" ]; then
-    echo "step: routing with Freerouting, at most $(({rsec} / 60)) minutes" >&2
+    echo "step: routing with Freerouting, at most $((lim / 60)) minutes" >&2
     # plan-fix v1.9: the new results in the router's log, every 5 s, and a sign of life every 3 minutes
     ( seen=0; n=0; while sleep 5 2>/dev/null && [ -d "$d/out" ]; do
         n=$((n + 1)); if [ $((n % 36)) = 0 ]; then echo "router: $((n / 12)) minutes" >&2 || exit 0; fi
@@ -66,16 +75,25 @@ elif [ "{route}" = 1 ] && [ -f "$JAR" ]; then
         tail -n +$((seen + 1)) "$d/news" >&2 || exit 0
         seen=$(wc -l <"$d/news")
       done ) </dev/null >/dev/null & watch=$!
-    timeout $(({rsec} + 90)) docker run --rm --cpu-shares 256 --oom-score-adj 800 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$d/out:/out" -v "$JAR:/fr.jar:ro" \\
+    timeout $((lim + 90)) docker run --rm --cpu-shares 256 --oom-score-adj 800 --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$d/out:/out" -v "$JAR:/fr.jar:ro" \\
       {java} java -Xmx${{heap}}m -jar /fr.jar -de /out/route.dsn -do /out/route.ses --gui.enabled=false \\
       --usage_and_diagnostic_data.disable_analytics=true --router.autorouter.max_passes={passes} {rflags} \\
-      --router.job_timeout={rtime} \\
+      --router.job_timeout=$(printf '%02d:%02d:%02d' $((lim / 3600)) $((lim / 60 % 60)) $((lim % 60))) \\
       >"$d/out/freerouting.log" 2>&1 || echo "freerouting stopped (exit $?)" >>"$d/out/freerouting.log"
     kill $watch 2>/dev/null || true
     grep -a "Auto-routing pass #.*completed" "$d/out/freerouting.log" | tail -n 1 >&2 || true
     tail -n 1 "$d/out/freerouting.log" | grep -a "^freerouting stopped" >&2 || true
   fi
-  KI finish
+  if ! KI finish; then [ $round -gt 1 ] || exit 1; fi
+  if [ $round -gt 1 ]; then
+    if KX better /work/best /work/out; then rm -rf "$d/best"; else rm -rf "$d/out"; mv "$d/best" "$d/out"; break; fi
+  fi
+  now=$(date +%s)
+  if [ $round -ge {rounds} ] || [ $((now - began + now - t0)) -gt $(({loop} * 60)) ] || ! KX another /work/spec.json /work/out; then break; fi
+  round=$((round + 1)); mv "$d/out" "$d/best"; mkdir -p "$d/out"
+  echo "step: round $round of at most {rounds}" >&2
+ done
+ rm -f "$d/out/next.json"
 else
   if [ "{route}" = 1 ]; then echo "routing skipped: $JAR not found" > "$d/out/freerouting.log"; fi
   KI all
@@ -88,7 +106,7 @@ def pack(spec: dict) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         _jlc = BUILDER.with_name("jlcfab.py")   # agent-rules v4.8: JLCPCB BOM/CPL writer, imported by pcb_build.py
-        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py")   # plan-fix v1.6, v1.10
+        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py", "pcb_fix.py", "copper.py", "power_tree.py")   # plan-fix v1.6, v1.10
                       if BUILDER.with_name(f).exists())
         for name, data in ((("spec.json", json.dumps(spec).encode()), ("pcb_build.py", BUILDER.read_bytes())) + _more
                            + ((("jlcfab.py", _jlc.read_bytes()),) if _jlc.exists() else ())):
@@ -154,7 +172,7 @@ def measure_layout(spec: dict, hints) -> dict:   # plan-fix v1.6
     board = spec["board"]
     trial = {**spec, "board": {**board, "layout": {**(board.get("layout") or {}), "hints": hints or {}}}}
     remote = REMOTE.format(rflags="", rtime="00:01:00", image=IMAGE, w=float(board["width_mm"]), h=float(board["height_mm"]),
-                           layers=int(board["layers"]), jar=FREEROUTING_JAR, java=JAVA_IMAGE, route="check", passes=1, rsec=60)
+                           layers=int(board["layers"]), jar=FREEROUTING_JAR, java=JAVA_IMAGE, route="check", passes=1, rsec=60, fix=0, rounds=1, loop=0)
     say("place", f"trying a placement of {len(spec.get('parts') or [])} parts on the Pi")
     proc = on_pi(remote, pack(trial), 3600, quiet=True)
     if proc.returncode != 0:
@@ -207,6 +225,30 @@ tar c -C "$d" board.kicad_pcb count.json
         return tar.extractfile("board.kicad_pcb").read(), json.loads(tar.extractfile("count.json").read())
 
 
+def plan_copper(spec: dict) -> dict:   # plan-fix v1.11
+    """Currents, track widths and the 50 ohm width go into the layout. An estimate never stops the board; a wrong table in the brief does."""
+    from . import board_rules, brief_plan, power_tree
+    board = spec["board"]
+    old = (board.get("layout") or {}).get("copper") or {}
+    if os.environ.get("KICAD_AGENT_COPPER", "1") == "0":
+        board.setdefault("layout", {}).pop("copper", None)
+        return {}
+    brief = board_rules.IDEA or ""
+    power_tree.currents_given(brief), power_tree.stack_given(brief, int(board["layers"]))      # rows that can't be read stop the run
+    try:
+        c = power_tree.plan(spec, brief, brief_plan.rail_volts(brief), old)
+    except Exception as e:
+        if "of the brief" in str(e):
+            raise
+        say("copper", f"currents not worked out, standard widths used: {str(e)[:160]}")
+        board.setdefault("layout", {}).pop("copper", None)
+        return {}
+    board.setdefault("layout", {})["copper"] = c
+    top = sorted(c["amps"].items(), key=lambda q: -q[1])[:4]
+    say("copper", "currents: " + (", ".join(f"{n} {a:.2g} A" for n, a in top) or "no supply path found") + (f"; 50 ohm = {c['rf']:g} mm on this layer stack" if c.get("rf") else ""))
+    return c
+
+
 def make_pcb(spec: dict, folder: Path) -> str:
     """Builds the board into folder. Returns a short summary for the model and the user."""
     board = spec.get("board")
@@ -216,14 +258,16 @@ def make_pcb(spec: dict, folder: Path) -> str:
     folder.mkdir(parents=True, exist_ok=True)
     if os.environ.get("KICAD_AGENT_TEARDROPS", "1") == "0":   # plan-fix v1.10: on for every board, unless switched off
         board.setdefault("layout", {})["teardrops"] = False
+    copper = plan_copper(spec)   # plan-fix v1.11
     _layout_note = plan_layout(spec)   # plan-fix v1.6
     # plan-fix v1: big boards get longer, and at the limit the router saves what it has routed so far
     rsec = ROUTE_SECONDS if len(spec.get("parts") or []) < 150 else max(ROUTE_SECONDS, 5400 if int(board['layers']) >= 6 else 2700)
+    rsec = min(rsec, int(os.environ.get("KICAD_AGENT_ROUTE_LIMIT") or rsec))   # plan-fix v1.11: a hard limit per round, in seconds
     remote = REMOTE.format(rflags=_router_flags(spec), rtime=f"{rsec // 3600:02d}:{rsec // 60 % 60:02d}:{rsec % 60:02d}", image=IMAGE, w=float(board["width_mm"]), h=float(board["height_mm"]),
                            layers=int(board["layers"]), jar=FREEROUTING_JAR, java=JAVA_IMAGE,
-                           route=1 if board.get("route") else 0, passes=ROUTE_PASSES, rsec=rsec)
+                           route=1 if board.get("route") else 0, passes=ROUTE_PASSES, rsec=rsec, fix=FIX_SECONDS, rounds=ROUNDS, loop=LOOP_MINUTES)
     say("pcb", f"building the board on the Pi: {board['width_mm']:g} x {board['height_mm']:g} mm, {board['layers']} layers")
-    proc = on_pi(remote, pack(spec), 9000 + rsec)
+    proc = on_pi(remote, pack(spec), 9000 + rsec + FIX_SECONDS + (LOOP_MINUTES * 60 if ROUNDS > 1 else 0))
     if proc.returncode != 0:
         tail = [l for l in proc.stderr.decode("utf-8", "replace").strip().splitlines()
                 if "detected a memory leak" not in l][-8:]   # agent-rules v4.2
@@ -252,6 +296,16 @@ def make_pcb(spec: dict, folder: Path) -> str:
         _log = folder / "freerouting.log"
         parts.append("not routed: " + (_log.read_text(encoding="utf-8", errors="replace").strip().splitlines() or ["no log"])[-1][:300]
                      if _log.exists() else "not routed")
+    m = r.get("made_room") or {}   # plan-fix v1.11
+    if m.get("open_before"):
+        parts.append(f"after routing {m['open_before']} connections were open, now {m['open_after']}"
+                     + (f"; moved to make room: {'; '.join(m['moved'])}" if m.get("moved") else ""))
+    elif r.get("made_room_error"):
+        parts.append("the step that makes room for open connections failed: " + r["made_room_error"])
+    if copper and r.get("widths_from_current"):   # plan-fix v1.11
+        parts.append(power_text(copper))
+    if (r.get("voltage_drop") or {}).get("text"):
+        parts.append(r["voltage_drop"]["text"] + (": " + "; ".join(r["voltage_drop"]["warnings"][:6]) if r["voltage_drop"]["warnings"] else ""))
     d = rep.get("drc") or {}
     if "error" in d:
         parts.append("DRC did not run: " + d["error"])
@@ -296,6 +350,15 @@ def make_pcb(spec: dict, folder: Path) -> str:
     return ". ".join(parts)
 
 
+def power_text(c: dict) -> str:   # plan-fix v1.11
+    s = c.get("stack") or {}
+    out = f"track widths from {len(c['amps'])} supply currents ({'the current table of the brief' if c.get('given') else 'estimated from the parts'})"
+    if c.get("rf"):
+        out += f", 50 ohm tracks {c['rf']:g} mm ({s.get('from')}: {s['h']:g} mm to the ground layer, constant {s['er']:g})"
+    over = [f"{u} may have to give {v['asked']:.2g} A, it is rated {v['rated']:g} A" for u, v in (c.get("converters") or {}).items() if v.get("asked", 0) > v["rated"]]
+    return out + ("; " + "; ".join(over) if over else "")
+
+
 def saved_projects() -> list[str]:
     """Names of projects saved on this machine (each has ~/kicad-work/<name>/spec.json)."""
     from .core import LOCAL_STAGE
@@ -326,6 +389,7 @@ def pcb_for_saved(name: str, board: dict) -> str:
     except Exception as _e:
         _bom_note = f"MFG PN lookup skipped: {str(_e)[:160]}"
     _hints = ((spec.get("board") or {}).get("layout") or {}).get("hints")   # plan-fix v1.6: start from the last plan
+    _copper = ((spec.get("board") or {}).get("layout") or {}).get("copper")   # plan-fix v1.11: the current table given earlier
     spec["board"] = {"width_mm": board["width_mm"], "height_mm": board["height_mm"], "layers": board["layers"]}
     try:   # agent-rules v1: layout hints and routing for saved designs too
         from . import board_rules as _BR
@@ -334,6 +398,8 @@ def pcb_for_saved(name: str, board: dict) -> str:
         pass
     if _hints:
         spec["board"].setdefault("layout", {})["hints"] = _hints
+    if _copper:
+        spec["board"].setdefault("layout", {})["copper"] = _copper
     summary = make_pcb(spec, folder)
     spec_path.write_text(json.dumps(spec, indent=2), encoding="utf-8")
     from .core import store   # plan-fix v1.6.6

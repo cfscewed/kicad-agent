@@ -87,6 +87,8 @@ class PiLog:
         if line.startswith("step: "):
             if not self.quiet:
                 self.last = self.now()
+                if line.startswith("step: round "):         # plan-fix v1.11: the router starts from the beginning
+                    self.best, self.seen = None, ""
                 say("pcb", line[6:])
         elif line.startswith("placer "):
             if self.now() - self.last >= 30:                    # its own words are for tuning: only show that it is at work

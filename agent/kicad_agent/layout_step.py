@@ -134,6 +134,12 @@ def tables(text):
     return {k: v for k, v in out.items() if v}
 
 
+def slack(text):   # plan-fix v1.11
+    """How far the brief lets the parts of its placement table move, in mm: "Parts in the placement table may move up to 0.5 mm"."""
+    m = re.search(r"placement table[^.\n]{0,60}\bmay\b[^.\n]{0,20}\bmoved?\b[^.\n]{0,40}?(\d+(?:\.\d+)?)\s*mm", text or "", re.I)
+    return min(3.0, float(m[1])) if m else 0
+
+
 # -------------------------------------------------------- what the model reads
 
 def netlist_text(spec):
@@ -256,7 +262,7 @@ def ask(messages):
     return plan
 
 
-TABLES = ("place", "exempt", "tracks")
+TABLES = ("place", "exempt", "tracks", "slack")
 
 
 def _empty(h):
@@ -345,6 +351,9 @@ def improve(spec, measure, ask=ask, rounds=None):
         log("asked for: " + ", ".join(f"{w} at the {s}" for w, s in asked.items()))
     if GIVEN:
         start = {**merge(start, {}), **GIVEN}
+    if slack(REQUEST):
+        start = {**merge(start, {}), "slack": slack(REQUEST)}
+        log(f"parts of the placement table may move up to {start['slack']:g} mm to make room for connections")
     fixed = set((start or {}).get("place") or {})
     if fixed:
         lost = sorted(r for r in fixed - {p["ref"] for p in spec["parts"]} if not r.startswith("FID"))

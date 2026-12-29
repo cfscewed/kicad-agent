@@ -340,11 +340,11 @@ def _poly_add(poly, pts):
     poly.BooleanAdd(one)
 
 
-def power_pours(board, nets, switch=(), planes=(), width=2.0, reach=9.0, skip=()):
+def power_pours(board, nets, switch=(), planes=(), width=2.0, reach=9.0, skip=(), need=None):
     """Copper areas for the nets that carry current (after routing). Each area follows the net's tracks at `width` mm, covers its pads
     and closes the gap between pads of one net that stand close together, so there are no thin necks and no U-turns at a chip's
     pins. The filler keeps the clearance to everything else. planes = nets with a plane of their own: only the areas at their
-    pads. skip = pads of sense lines. Returns the area per net in mm2."""
+    pads. skip = pads of sense lines. need = {net: mm} for nets whose current wants more than `width` (plan-fix v1.11). Returns the area per net in mm2."""
     out, prio = {}, 20
     order = sorted(set(nets) | set(switch), key=lambda n: (n not in switch, n))
     done = []
@@ -354,7 +354,7 @@ def power_pours(board, nets, switch=(), planes=(), width=2.0, reach=9.0, skip=()
             continue
         for layer in (pcbnew.F_Cu, pcbnew.B_Cu, *_inner(board)):
             poly = pcbnew.SHAPE_POLY_SET()
-            half = mm(width if net not in switch else 1.6) / 2
+            half = mm(min(8.0, max(width if net not in switch else 1.6, 1.3 * (need or {}).get(net, 0)))) / 2
             for t in _net_tracks(board, info.GetNetCode()):
                 if t.GetLayer() != layer or t.GetClass() == "PCB_VIA" or t.GetWidth() <= mm(0.21) and net in WIDTHS and WIDTHS[net] > 0.3 \
                         and pcbnew.ToMM(t.GetLength()) > 1.5:
@@ -1904,6 +1904,8 @@ def _islands(board, net, filled=None):
         if v.GetNetCode() == net:
             c = v.GetPosition()
             items.append(("via", v, {pcbnew.F_Cu, *_inner(board), pcbnew.B_Cu}, ((c.x, c.y), (c.x, c.y), _via_width(v) / 2)))
+    room = [g if k == "pad" else (min(g[0][0], g[1][0]) - g[2], min(g[0][1], g[1][1]) - g[2], max(g[0][0], g[1][0]) + g[2], max(g[0][1], g[1][1]) + g[2])
+            for k, _, _, g in items]
     root = list(range(len(items)))
     def find(i):
         while root[i] != i:
@@ -1912,8 +1914,8 @@ def _islands(board, net, filled=None):
         return i
     for i, a in enumerate(items):
         for j in range(i):
-            b = items[j]
-            if not a[2] & b[2] or find(i) == find(j):
+            b, p, q = items[j], room[i], room[j]
+            if p[0] > q[2] or q[0] > p[2] or p[1] > q[3] or q[1] > p[3] or not a[2] & b[2] or find(i) == find(j):
                 continue
             x, y = (a, b) if a[0] == "pad" else (b, a)
             if x[0] == "pad" and y[0] == "pad":
@@ -1967,12 +1969,15 @@ def beside(board, clock, pins=1.7, reach=8.0):
     return out
 
 
-def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=150.0, grid=0.1, margin=8.0, fixed=None, cut=()):
+def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=150.0, grid=0.1, margin=8.0, fixed=None, cut=(), ghost=(), explain=None, only=None):
     """The router's last open connections, one by one: a shortest-path search on a fine grid round the gap, on the top, layer 3
     and the bottom. planes = nets with a plane on an inner layer: a via into it is enough. fixed = nets whose tracks stay as they
     are; when it is given, a connection with no free way may push other tracks aside: they are taken out and drawn again another
     way, and all of it is undone when one of them finds no new way. cut = nets whose plane on layer 3 may be cut into pieces by
-    tracks: the pieces are joined (the planes must be filled). Returns (closed, still open)."""
+    tracks: the pieces are joined (the planes must be filled). Returns (closed, still open).
+    plan-fix v1.11: ghost = references of small parts that may be moved. For a connection that stays open, explain gets
+    {"net", "way": the shortest way if those parts and the movable tracks were not there, "ends"}; nothing is drawn for it.
+    only = pad ids: of a net with a plane, only the groups with one of these pads."""
     import heapq
     import time
     t0, done, left = time.time(), 0, []
@@ -1999,6 +2004,8 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
         gs = [g for g in gs if any(k == "pad" for k, *_ in g)]
         if name in planes:
             gs = [g for g in gs if not any(k == "via" or len(lay) == len(layers) for k, _, lay, _ in g)]
+            if only is not None:
+                gs = [g for g in gs if any(k == "pad" and _uid(it) in only for k, it, _, _ in g)]
             todo += [(0.0, code, name, g, None) for g in gs]
             return todo
         while len(gs) > 1:
@@ -2013,7 +2020,7 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
             gs = [g for g in gs if g is not a and g is not b] + [a + b]
         return todo
 
-    G = mm(grid)
+    G, seeing = mm(grid), [False]
     def search(code, name, A, B, soft=False, ban=()):
         """At the net's own width first; when there is no way, with a fine track (fatten() widens it later where it can)."""
         wide = min(WIDTHS.get(name, FINE[0] if FINE else TRACK), 0.25)
@@ -2042,27 +2049,58 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
         free = {L: bytearray(b"\x01") * (W * H) for L in use}
         via = bytearray(b"\x01") * (W * H)
         hard = {L: bytearray(b"\x01") * (W * H) for L in use} if soft else None      # 0 = another track that may be moved
-        def block(maps, box_, dist, near):
+        def block(maps, box_, dist, shape):
+            """Closes the grid points nearer than dist to a rectangle (4 numbers) or a line (2 points), row by row (plan-fix v1.11)."""
+            rect = len(shape) == 4
+            if not rect:
+                (ax, ay), (bx, by) = shape
+                dx, dy = bx - ax, by - ay
+                n = dx * dx + dy * dy
             for iy in range(max(0, int((box_[1] - dist - oy) // G)), min(H, int((box_[3] + dist - oy) // G) + 2)):
-                for ix in range(max(0, int((box_[0] - dist - ox) // G)), min(W, int((box_[2] + dist - ox) // G) + 2)):
-                    k = iy * W + ix
-                    if any(m[k] for m in maps) and near((ox + ix * G, oy + iy * G)) < dist:
-                        for m in maps:
-                            m[k] = 0
+                y = oy + iy * G
+                if rect:
+                    d = max(shape[1] - y, y - shape[3], 0)
+                    if d >= dist:
+                        continue
+                    e = math.sqrt(dist * dist - d * d)
+                    lo, hi = shape[0] - e, shape[2] + e
+                else:
+                    lo, hi = 1e18, -1e18
+                    for cx, cy in shape:                    # the round ends
+                        if abs(y - cy) < dist:
+                            e = math.sqrt(dist * dist - (y - cy) ** 2)
+                            lo, hi = min(lo, cx - e), max(hi, cx + e)
+                    if n:                                   # and the strip between them
+                        l, h = -1e18, 1e18
+                        w = dist * math.sqrt(n)
+                        for k, m, p, q in ((dx, dy * (y - ay), 0.0, n), (-dy, dx * (y - ay), -w, w)):       # p < k * (x - ax) + m < q
+                            if k:
+                                u, v = sorted(((p - m) / k, (q - m) / k))
+                                l, h = max(l, u), min(h, v)
+                            elif not p <= m <= q:
+                                l, h = 1.0, 0.0
+                        if l < h:
+                            lo, hi = min(lo, ax + l), max(hi, ax + h)
+                i, j = max(0, int((lo - ox) // G) + 1), min(W - 1, int(math.ceil((hi - ox) / G)) - 1)
+                if i <= j:
+                    for m in maps:
+                        m[iy * W + i:iy * W + j + 1] = bytes(j - i + 1)
         hw, cl, vr = mm(width) / 2, mm(clearance) + 2000, mm(FINE[1][0]) / 2
         for fp in board.GetFootprints():
+            loose = seeing[0] and fp.GetReference() in ghost
             for p in fp.Pads():
                 rr = _pad_rect_abs(p) if p.GetNetCode() else _pad_rect_kept(p)
                 if rr[2] < X0 - cl or rr[0] > X1 + cl or rr[3] < Y0 - cl or rr[1] > Y1 + cl:
                     continue
                 other = p.GetNetCode() != code
                 hole = p.GetAttribute() in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_NPTH)
-                f = lambda q, rr=rr: _rect_seg_dist(rr, q, q)
+                f = rr
                 if other:
                     for L in use:
                         if p.IsOnLayer(L) or hole:
-                            block([free[L]], rr, hw + (mm(0.25) if hole else cl), f)
-                block([via], rr, vr + (mm(0.3) if hole else cl if other else mm(0.05)), f)
+                            block([hard[L] if loose else free[L]], rr, hw + (mm(0.25) if hole else cl), f)
+                if not (loose and other):
+                    block([via], rr, vr + (mm(0.3) if hole else cl if other else mm(0.05)), f)
         for o, c2, lay in list(_items(board)["flat"].values()):
             if lay is None:
                 c = o.GetPosition()
@@ -2073,7 +2111,7 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
             bb = (min(seg[0][0], seg[1][0]), min(seg[0][1], seg[1][1]), max(seg[0][0], seg[1][0]), max(seg[0][1], seg[1][1]))
             if bb[2] < X0 - cl - w2 or bb[0] > X1 + cl + w2 or bb[3] < Y0 - cl - w2 or bb[1] > Y1 + cl + w2:
                 continue
-            f = lambda q, seg=seg: _seg_dist(seg[0], seg[1], q, q)
+            f = seg
             if c2 != code:
                 give = soft and codes.get(c2) not in fixed and codes.get(c2) not in ban and (lay is None or o.GetWidth() <= mm(0.21))
                 for L in use:
@@ -2086,7 +2124,7 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
             if z.GetIsRuleArea() and (z.GetDoNotAllowTracks() or z.GetDoNotAllowVias()):
                 zb = z.GetBoundingBox()
                 rr = (zb.GetX(), zb.GetY(), zb.GetRight(), zb.GetBottom())
-                f = lambda q, rr=rr: _rect_seg_dist(rr, q, q)
+                f = rr
                 for L in use:
                     if z.IsOnLayer(L):
                         block([free[L]], rr, hw + mm(0.1), f)
@@ -2097,7 +2135,7 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
             for q in body_keepouts(board, quads=True, side=L):
                 rr = tuple(mm(v) + (mm(ORIGIN[i % 2])) for i, v in enumerate(q[:4])) if len(q) == 4 and not isinstance(q[0], (tuple, list)) else None
                 if rr:
-                    block([free[L]] + ([via] if L == pcbnew.F_Cu else []), rr, hw, lambda p, rr=rr: _rect_seg_dist(rr, p, p))
+                    block([free[L]] + ([via] if L == pcbnew.F_Cu else []), rr, hw, rr)
         def cell(x, y):
             return int(round((x - ox) / G)), int(round((y - oy) / G))
         goal, start = {}, {}
@@ -2200,19 +2238,23 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
         for u in out if ok else ():
             if u.GetClass() == "PCB_VIA":
                 q = u.GetPosition()
-                log.append(("via", u.GetNetname(), (q.x, q.y)))
+                log.append(("via", u.GetNetname(), (q.x, q.y), _uid(u)))
             else:
                 a, b = u.GetStart(), u.GetEnd()
-                log.append(("track", u.GetNetname(), (a.x, a.y), (b.x, b.y), pcbnew.ToMM(u.GetWidth()), u.GetLayer()))
+                log.append(("track", u.GetNetname(), (a.x, a.y), (b.x, b.y), pcbnew.ToMM(u.GetWidth()), u.GetLayer(), _uid(u)))
             _rm(board, u)
         ban = set(ban) | {name}
         for c, n in nets if ok else ():
-            for _, c1, n1, a, b in sorted(gaps(c, n), key=lambda t: t[0]):
+            missed = 0
+            while True:
+                now = sorted(gaps(c, n), key=lambda t: t[0])[missed:]
+                if not now:
+                    break
+                _, c1, n1, a, b = now[0]
                 got = search(c1, n1, a, b)
-                if got:
-                    log += [("new", t) for t in got]
-                elif depth < 2:
-                    log += push(c1, n1, a, b, ban, depth + 1) or []
+                more = [("new", t) for t in got] if got else depth < 2 and push(c1, n1, a, b, ban, depth + 1) or []
+                log += more
+                missed += not more
             if len(gaps(c, n)) > before[c]:
                 ok = False
                 break
@@ -2221,23 +2263,48 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
         undo(log)
         return None
 
+    again = {}                                              # id of a track taken out -> the same track, put back
+
     def undo(log):
         for step in reversed(log):
             if step[0] == "new":
-                _rm(board, step[1])
+                t = step[1]
+                while _uid(t) in again:
+                    t = again[_uid(t)]
+                _rm(board, t)
             elif step[0] == "via":
-                _new_via(board, pcbnew.ToMM(step[2][0]) - ORIGIN[0], pcbnew.ToMM(step[2][1]) - ORIGIN[1], board.FindNet(step[1]), *FINE[1])
+                again[step[3]] = _new_via(board, pcbnew.ToMM(step[2][0]) - ORIGIN[0], pcbnew.ToMM(step[2][1]) - ORIGIN[1], board.FindNet(step[1]), *FINE[1])
             else:
-                _new_track(board, pcbnew.VECTOR2I(*step[2]), pcbnew.VECTOR2I(*step[3]), board.FindNet(step[1]), step[4], step[5])
+                again[step[6]] = _new_track(board, pcbnew.VECTOR2I(*step[2]), pcbnew.VECTOR2I(*step[3]), board.FindNet(step[1]), step[4], step[5])
 
-    todo = [t for c, n in codes.items() if n not in skip for t in gaps(c, n)]
-    for d, code, name, A, B in sorted(todo, key=lambda t: (t[0], t[1])):
+    todo, missed = sorted((t for c, n in codes.items() if n not in skip for t in gaps(c, n)), key=lambda t: (t[0], t[1])), {}
+    for _, code, name, _, _ in todo:
         if time.time() - t0 > seconds:
             left.append(name)
-        elif search(code, name, A, B) is not None or fixed is not None and push(code, name, A, B) is not None:
+            continue
+        now = sorted(gaps(code, name), key=lambda t: t[0])[missed.get(name, 0):]
+        if not now:
+            done += 1
+            continue
+        A, B = now[0][3:]
+        if search(code, name, A, B) is not None or fixed is not None and push(code, name, A, B) is not None:
             done += 1
         else:
             left.append(name)
+            missed[name] = missed.get(name, 0) + 1
+            if explain is not None and time.time() - t0 < seconds:
+                seeing[0] = True
+                try:
+                    made = search(code, name, A, B, True)
+                finally:
+                    seeing[0] = False
+                way = []
+                for t in made or ():
+                    a, b = (t.GetPosition(),) * 2 if t.GetClass() == "PCB_VIA" else (t.GetStart(), t.GetEnd())
+                    way.append((None if t.GetClass() == "PCB_VIA" else t.GetLayer(), (a.x, a.y), (b.x, b.y),
+                                _via_width(t) if t.GetClass() == "PCB_VIA" else t.GetWidth()))
+                    _rm(board, t)
+                explain.append({"net": name, "way": way, "ends": [[it for k, it, _, _ in g if k == "pad"] for g in (A, B) if g]})
     return done, left
 
 
@@ -2672,6 +2739,8 @@ def no_shorts(path, out_dir, close, keep_nets=(), rounds=3):
         if not todo:
             break
         board = pcbnew.LoadBoard(path)
+        REMOVED.clear()
+        _PADS.clear()
         ids = {t.m_Uuid.AsString(): t for t in board.GetTracks()}
         nets = set()
         while todo:                                          # the track that is in most of them goes first
@@ -4104,6 +4173,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
         WIDTHS.update(chain)
         WIDTHS.update({n: POWER_TRACK for n in heavy | set(layout.get("power_nets") or [])})
         WIDTHS.update({n: RF_TRACK for n in rf})
+        amps = ampere_widths(layout, WIDTHS, rf | clock | set(switch_nets(spec)))       # plan-fix v1.11
         if only_check:                                  # the layout planner only wants the measurement
             state = {"notes": notes, "power": sorted(set(layout.get("power_nets") or []) | {"GND"}), "kinds": kinds, "skip": tps, "twins": dict(TWINS)}
             for ref in failed:
@@ -4374,6 +4444,11 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                     a, still = close_open(board, every - near, (), (), FINE[2], margin=4.0, seconds=60.0)
                     routing["beside_crystal_first"] = [a, len(still)]
                     first |= near - set(still)
+                again = {n for n in (layout.get("hints") or {}).get("first") or [] if n in every} - set(power0) - first
+                if again:                                   # plan-fix v1.11: what the last round could not connect comes before the rest
+                    a, still = close_open(board, every - again, set(rf) | switch_nets(spec), (), FINE[2], margin=6.0, seconds=120.0)
+                    routing["blocked_last_time_first"] = [a, len(still)]
+                    first |= again - set(still)
                 gc, gm = ground_vias(board, layout["pour"].get("net", "GND"), keep, joined, True)     # the chips' ground pins first
                 routing["kelvin_lines"] = kelvin(board, spec)
                 routing["pin_vias"] = pin_vias(board, power0, keep, joins)
@@ -4400,6 +4475,8 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
             ok = pcbnew.ExportSpecctraDSN(board, dsn)
             if ok is False or not os.path.exists(dsn):
                 raise RuntimeError("ExportSpecctraDSN returned no file")
+            for k, w in enumerate(sorted(set(amps.values())) if modules else ()):         # plan-fix v1.11: as wide as their current needs
+                routing.setdefault("widths_from_current", {})[f"{w:g}"] = widen_power(dsn, sorted(n for n in amps if amps[n] == w), f"AMPS{k}", w)
             routing["power_nets_wide"] = widen_power(dsn, sorted((set(layout.get("power_nets") or []) | (heavy if modules else set()))
                                                                  - (switch_nets(spec) if modules else set())))
             if modules and rf:
@@ -4728,7 +4805,8 @@ def finish(spec, width, height, layers, out_dir):
             amps = {(u, str(num)) for _, ends in shunts(spec) for u, num in ends.values()}
             routing["power_pours_mm2"] = power_pours(board, (set(state["kinds"]["high_current"]) | set(state.get("power", [])))
                                                      - {pour.get("net")} - set(state["kinds"]["rf"]), sw,
-                                                     {z.GetNetname() for z in _zones(board) if not z.GetIsRuleArea()}, skip=amps)
+                                                     {z.GetNetname() for z in _zones(board) if not z.GetIsRuleArea()}, skip=amps,
+                                                     need=(layout.get("copper") or {}).get("pour"))
         except Exception as e:
             routing["pour_error"] = str(e)[:160]
     try:
@@ -4762,6 +4840,21 @@ def finish(spec, width, height, layers, out_dir):
                 state["problems"].append(f"SHORT CIRCUITS on the board: {routing['shorts_left']}. Do not order it.")
         except Exception as e:
             state["problems"].append(f"the check for shorts did not run: {str(e)[:160]}")
+    if routing.get("imported") and layers >= 2 and float(os.environ.get("KICAD_FIX_SECONDS") or 600) > 0:
+        try:   # plan-fix v1.11: small parts make room for the connections that are still open
+            import pcb_fix
+            _ITEMS.clear()
+            REMOVED.clear()
+            fixed_ = pcb_fix.run(sys.modules[__name__], path, out_dir, spec, state, layers, float(os.environ.get("KICAD_FIX_SECONDS") or 600), step)
+            again = fixed_.pop("next", None)
+            if again:
+                json.dump(again, open(os.path.join(out_dir, "next.json"), "w"))
+            routing["made_room"] = fixed_
+            for w in fixed_.get("would_help") or []:
+                state["notes"].append(f"WARNING {w['net']} would connect if the brief's placement table had " + ", ".join(
+                    f"{r} at {x:g}, {y:g}, rotation {a:g}" for r, (x, y, a) in w["parts"].items()))
+        except Exception as e:
+            routing["made_room_error"] = str(e)[:200]
     if ((spec.get("board") or {}).get("layout") or {}).get("teardrops", True) and (routing.get("tracks") or routing.get("given_tracks")):
         try:   # plan-fix v1.10: last, when no track moves any more
             import teardrops
@@ -4777,6 +4870,14 @@ def finish(spec, width, height, layers, out_dir):
             routing["bom_missing_pn"] = BOM_NOTE[-1]
     except Exception as e:
         state["problems"].append(f"pick-and-place files not written: {str(e)[:160]}")
+    if (layout.get("copper") or {}).get("flow") and routing.get("imported"):
+        try:   # plan-fix v1.11: the currents of the power tree through the real copper
+            import copper
+            step("voltage drop on the supply copper")
+            routing["voltage_drop"] = copper.run(check, layout["copper"], say=step)
+            state["notes"] += ["WARNING " + w for w in routing["voltage_drop"]["warnings"]]
+        except Exception as e:
+            routing["voltage_drop_error"] = str(e)[:200]
     for f in ("route.dsn", "route.ses", "place_state.json"):
         try:
             os.remove(os.path.join(out_dir, f))
@@ -4805,6 +4906,41 @@ def finish(spec, width, height, layers, out_dir):
     json.dump(report, open(os.path.join(out_dir, "pcb_report.json"), "w"), indent=2)
     print(json.dumps(report))
     return report
+
+
+def another(spec_path, out_dir):   # plan-fix v1.11
+    """Writes the plan of the next round (the parts moved, the blocked nets first) into the spec, when the last board left one."""
+    note = os.path.join(out_dir, "next.json")
+    if not os.path.exists(note):
+        return False
+    new = json.load(open(note, encoding="utf-8"))
+    spec = json.load(open(spec_path, encoding="utf-8"))
+    hints = spec["board"].setdefault("layout", {}).setdefault("hints", {})
+    if not new["moved"] and set(new["first"]) <= set(hints.get("first") or []):
+        step("another round would do the same again: this is the board")
+        return False
+    hints.update(place=new["place"], free=new["free"], first=sorted(set(hints.get("first") or []) | set(new["first"])))
+    json.dump(spec, open(spec_path, "w"))
+    step(f"another round: {len(new['moved'])} parts a little further away from the blocked pins, {len(new['first'])} connections drawn first")
+    return True
+
+
+def better(old_dir, new_dir):   # plan-fix v1.11
+    """Is the board in new_dir better than the one in old_dir? Shorts count most, then open connections, then other blocking faults, then the score."""
+    def key(d):
+        try:
+            r = json.load(open(os.path.join(d, "pcb_report.json"), encoding="utf-8"))
+        except Exception:
+            return (9e9,)
+        c = r.get("drc") or {}
+        v = c.get("violations") or {}
+        if "error" in c or not (r.get("routing") or {}).get("imported"):
+            return (9e8,)
+        return (v.get("shorting_items", 0) + v.get("tracks_crossing", 0), c.get("unrouted_connections", 0), len(r.get("not_ready") or []),
+                v.get("clearance", 0) + v.get("hole_clearance", 0) + len((r.get("routing") or {}).get("vias_on_pads") or []), r.get("layout_score") or 0)
+    a, b = key(old_dir), key(new_dir)
+    step(f"this round: {b[1] if len(b) > 1 else 'no board'} open, best so far: {a[1] if len(a) > 1 else 'no board'} open" + (", kept" if b < a else ", the earlier board stays"))
+    return b < a
 
 
 def verdict(report, score):
@@ -4842,6 +4978,20 @@ def loosen(fp):
                 it.SetLocalClearance(0)
 
 
+def ampere_widths(layout, widths, leave):   # plan-fix v1.11
+    """{net: track width for the router} from the currents of the power tree. The clean-up later widens every track to the old standard
+    width or the width for the current, whichever is larger, wherever it fits, and the copper areas follow the supply path."""
+    if EXEMPT.get("power_track"):
+        return {}
+    out = {}
+    for n, w in ((layout.get("copper") or {}).get("width") or {}).items():
+        if n in leave or n not in widths and w <= TRACK:
+            continue
+        out[n] = min(w, POWER_TRACK)                      # wider ones don't fit between the pins of a chip
+        widths[n] = max(w, widths.get(n, 0))
+    return out
+
+
 def exemptions(hints):
     """The placement table and the exemptions of the brief. A board without them is built by the normal rules."""
     global FINE, CLEARANCE, POWER_TRACK, RF_TRACK, EDGE_COPPER
@@ -4855,9 +5005,21 @@ def exemptions(hints):
     EDGE_COPPER = float(EXEMPT.get("edge") or EDGE_COPPER)
 
 
+def rf_width(layout):   # plan-fix v1.11
+    """50 ohm on this layer stack, unless the brief names a width of its own."""
+    global RF_TRACK
+    w = (layout.get("copper") or {}).get("rf")
+    if w and not EXEMPT.get("rf_track"):
+        RF_TRACK = max(float(w), FINE[0])
+
+
 def main():
     if os.environ.get("PYTHONHASHSEED") != "0":          # the same input always gives the same board
         os.execve(sys.executable, [sys.executable] + sys.argv, dict(os.environ, PYTHONHASHSEED="0"))
+    if sys.argv[1] == "better":             # plan-fix v1.11: better OLD_DIR NEW_DIR; exit code 0 = yes
+        sys.exit(0 if better(sys.argv[2], sys.argv[3]) else 3)
+    if sys.argv[1] == "another":            # another SPEC OUT_DIR
+        sys.exit(0 if another(sys.argv[2], sys.argv[3]) else 3)
     spec_path, width, height, layers, out_dir = sys.argv[1:6]
     stage = sys.argv[6] if len(sys.argv) > 6 else "all"
     width, height, layers = float(width), float(height), int(layers)
@@ -4873,11 +5035,16 @@ def main():
     spec = json.load(open(spec_path, encoding="utf-8"))
     hints = ((spec.get("board") or {}).get("layout") or {}).get("hints") or {}
     exemptions(hints if TINY else {k: v for k, v in hints.items() if k != "exempt"})     # a bigger board keeps the standard rules
+    rf_width((spec.get("board") or {}).get("layout") or {})
     if hints.get("exempt") and not TINY:
         print(f"the exemptions in the brief are for 6-layer boards up to {TINY_MM:g} x {TINY_MM:g} mm: not used here", file=sys.stderr, flush=True)
     os.makedirs(out_dir, exist_ok=True)
     if stage == "check":
         place(spec, width, height, layers, out_dir, True, only_check=True)
+        return
+    if stage == "fix":                      # plan-fix v1.11: work on the finished board in out_dir once more
+        import pcb_fix
+        print(json.dumps(pcb_fix.stage(sys.modules[__name__], spec, width, height, layers, out_dir)))
         return
     if stage in ("place", "all"):
         step(f"placing {len(spec.get('parts') or [])} parts")

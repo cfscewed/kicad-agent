@@ -233,6 +233,7 @@ def store(name: str, folder: Path, new: bool = False) -> str:
         for f in old:
             (folder / f).unlink(missing_ok=True)
         files = [f for f in files if f.name not in old]
+    files += [folder / "review.md", folder / "simulation.md"]   # plan-fix v1.11
     files += sorted({*folder.glob("*-BOM.xlsx"), *folder.glob("*-PNP.xlsx"), *folder.glob("*-JLCPCB.xlsx")})
     state = {"new": new}
 

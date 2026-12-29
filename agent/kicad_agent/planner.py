@@ -1173,6 +1173,9 @@ def design(idea, model):
               f"NOT SAVED - the combined design still has problems: {str(res)[:600]}\n"
               f"The merged spec was written to {dump} for inspection."),
              "", "Modules:"]
+    from .whole_check import LAST as _checks   # plan-fix v1.11
+    if ok and _checks:
+        lines[-2:-2] = ["", "Checks of the whole circuit (nothing was changed, look before you order):"] + [f"- {x[:1200]}" for x in _checks]
     for m in p["modules"]:
         n = sum(1 for part in merged["parts"] if part.get("module") == m["name"])
         lines.append(f"- {m['name']}: {n} parts - {m['prompt'][:120]}")

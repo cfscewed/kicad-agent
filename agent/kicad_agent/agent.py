@@ -343,6 +343,8 @@ def run_tool(name: str, args: dict) -> str:
         write_schematic(spec, LOCAL_STAGE / spec["name"])
         for _fn, _txt in EXTRA_OUTPUT_FILES.items():   # part_maker v1.2: generated-parts report
             (LOCAL_STAGE / spec["name"] / _fn).write_text(_txt, encoding="utf-8")
+        from .whole_check import run as _whole   # plan-fix v1.11: review and simulation of the complete circuit
+        _checks = _whole(spec, LOCAL_STAGE / spec["name"])
         pcb_note = "not built: no board size and layer count given. Ask the user for them."
         if spec.get("board"):
             from .pcb import make_pcb
@@ -353,8 +355,8 @@ def run_tool(name: str, args: dict) -> str:
         _say("save", f"copying {spec['name']} to the NAS and Forgejo")
         report = save_project(spec)
         if _rules:   # agent-rules v1
-            return json.dumps({"saved_to": report, "pcb": pcb_note, "rules": _rules[:30]})
-        return json.dumps({"saved_to": report, "pcb": pcb_note})
+            return json.dumps({"saved_to": report, "pcb": pcb_note, "checks": _checks, "rules": _rules[:30]})
+        return json.dumps({"saved_to": report, "pcb": pcb_note, "checks": _checks})
     return json.dumps({"error": f"unknown tool {name}"})
 
 
