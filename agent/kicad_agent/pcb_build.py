@@ -30,6 +30,8 @@ import subprocess
 import sys
 import tempfile
 
+import bga   # plan-fix v1.18
+import extra_rules
 import fab_rules
 import pcbnew
 
@@ -294,7 +296,7 @@ def pour_zone(board, net, layer, width, height):
     z.SetLayer(board.GetLayerID(layer))   # plan-fix v1: inner layers too
     z.SetNet(net)
     try:
-        z.SetLocalClearance(mm(0.3))
+        z.SetLocalClearance(mm(max(0.3, extra_rules.widest(EXTRA))))   # plan-fix v1.18
     except Exception:
         pass
     try:
@@ -308,6 +310,9 @@ def pour_zone(board, net, layer, width, height):
         z.SetMinThickness(mm(0.1))
         z.SetThermalReliefGap(mm(0.15))
         z.SetThermalReliefSpokeWidth(mm(0.15))
+    if BALLS and layer.startswith("In"):   # plan-fix v1.18: the planes must reach between the vias under a ball grid
+        z.SetLocalClearance(mm(max(FINE[2], 0.127 if FINE[2] >= 0.12 else 0.1)))
+        z.SetMinThickness(mm(max(0.1, LIMITS["track"] if LIMITS else 0.127)))
     try:
         z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
     except Exception:
@@ -393,7 +398,7 @@ def power_pours(board, nets, switch=(), planes=(), width=2.0, reach=9.0, skip=()
                 z = pcbnew.ZONE(board)
                 z.SetLayer(layer)
                 z.SetNet(info)
-                z.SetLocalClearance(mm(0.2))
+                z.SetLocalClearance(mm(max(0.2, extra_rules.widest(EXTRA))))   # plan-fix v1.18
                 z.SetMinThickness(mm(0.25))
                 z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
                 z.SetAssignedPriority(prio)
@@ -794,7 +799,7 @@ def via_keepouts(board, extra_rects=(), margin=0.25):
     out = []
     for fp in board.GetFootprints():
         x0, y0, x1, y1 = box(fp)
-        if fp.GetReference().startswith("TP") and len(list(fp.Pads())) == 1 and margin <= 0:
+        if fp.GetReference() in BALLS or fp.GetReference().startswith("TP") and len(list(fp.Pads())) == 1 and margin <= 0:   # plan-fix v1.18: vias may stand between balls
             continue
         out.append((x0 - margin, y0 - margin, x1 + margin, y1 + margin))
         for p in fp.Pads():
@@ -1265,11 +1270,16 @@ def _changed(board, new=None, gone=None):
         _ITEMS["nets"].get(code, {}).pop(gone, None)
 
 
+FANS = []                 # plan-fix v1.18: areas of the ball grids; their locked fan-out is not touched by the clean-up
+BALLS = set()             # references of the ball grids
+EXTRA = {}                # voltages above 30 V, colour of the solder mask (extra_rules.py)
+
+
 PAIR_NETS = set()         # plan-fix v1.17: nets of the differential pairs; their locked tracks are not touched by the clean-up
 
 
 def _held(t):   # plan-fix v1.17
-    return bool(PAIR_NETS) and t.IsLocked() and t.GetNetname() in PAIR_NETS
+    return bool(PAIR_NETS) and t.IsLocked() and t.GetNetname() in PAIR_NETS or bool(FANS) and bga.near(t, FANS)   # plan-fix v1.18
 
 
 def _tracks(board):
@@ -1295,6 +1305,8 @@ def _anchors(board):
     for v in _vias(board):
         c = v.GetPosition()
         out[(v.GetNetCode(), c.x, c.y)] = (_via_width(v) / 2, _via_width(v) / 2)
+    if FANS:   # plan-fix v1.18
+        out.update(bga.borders(_items(board)["tracks"].values(), FANS))
     return out
 
 
@@ -1319,6 +1331,8 @@ def align_vias(board, max_offset=1.0):
                 if t.GetNetCode() == net and (layer is None or t.GetLayer() == layer)
                 and (t.GetStart() if w == "s" else t.GetEnd()) == pt]
     for v in _vias(board):
+        if any(r[0] <= v.GetPosition().x <= r[2] and r[1] <= v.GetPosition().y <= r[3] for r in FANS):   # plan-fix v1.18
+            continue
         vp, net = _copy(v.GetPosition()), v.GetNetCode()
         for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
             here = ends_at(vp, net, layer)
@@ -1522,7 +1536,7 @@ def body_keepouts(board, skip=(), quads=False, side=None, m=0.15):
     between the two pads; SOT/SOIC: between the two rows) is closed to tracks on both layers."""
     out = []
     for fp in board.GetFootprints():
-        if fp.GetReference() in skip or side is not None and fp.GetLayer() != side:
+        if fp.GetReference() in skip or fp.GetReference() in BALLS or side is not None and fp.GetLayer() != side:   # plan-fix v1.18
             continue
         pads = [p for p in fp.Pads() if p.GetAttribute() == pcbnew.PAD_ATTRIB_SMD]
         if len(pads) < 2 or len(pads) != len(list(fp.Pads())):
@@ -1580,7 +1594,7 @@ def _exit_dirs(fp, pad):
     """Directions a track may leave this pad in, straight out: pads in one row (headers, sockets, screw
     terminals) fan out at right angles to the row; other pads leave outward, away from the part body."""
     pads = list(fp.Pads())
-    if len(pads) < 2:
+    if len(pads) < 2 or fp.GetReference() in BALLS:   # plan-fix v1.18: a ball may be left in any direction
         return None
     xs = [pcbnew.ToMM(p.GetPosition().x) for p in pads]
     ys = [pcbnew.ToMM(p.GetPosition().y) for p in pads]
@@ -2656,6 +2670,8 @@ def route_checks(board):
     for fp in board.GetFootprints():
         for p in fp.Pads():
             bb = p.GetBoundingBox()
+            if fp.GetReference() in BALLS:   # plan-fix v1.18: round pads, KiCad's check measures the vias between them
+                continue
             pads.append((p.GetNetname(), bb.GetX(), bb.GetY(), bb.GetRight(), bb.GetBottom(),
                          f"{fp.GetReference()}.{p.GetNumber()}"))
     vias_in_pads, sharp = [], 0
@@ -2695,6 +2711,7 @@ def route_checks(board):
 def drc(path, out_dir):
     report = os.path.join(out_dir, "drc.json")
     try:
+        extra_rules.write_rules(path, EXTRA)   # plan-fix v1.18
         subprocess.run(["kicad-cli", "pcb", "drc", "--format", "json", "--output", report, path],
                        capture_output=True, text=True, timeout=300)
         data = json.load(open(report, encoding="utf-8"))
@@ -2900,7 +2917,8 @@ def _pad_clear(board, x, y, r, net, skip_fp=None, clearance=0.25, keep=(), skip_
             if skip_via is not None and _uid(t) == _uid(skip_via):
                 continue
             c = t.GetPosition()
-            if math.hypot(c.x - P[0], c.y - P[1]) < R + _via_width(t) / 2 + mm(clearance):
+            if math.hypot(c.x - P[0], c.y - P[1]) < max(R + _via_width(t) / 2 + mm(clearance),
+                                                       0 if TINY or EXEMPT else R - mm(0.1) + t.GetDrillValue() / 2 + mm(extra_rules.HOLES)):   # plan-fix v1.18
                 return False
             continue
         if t.GetNetCode() == net:
@@ -2956,7 +2974,7 @@ def ground_vias(board, net_name="GND", keep=(), joined=(), chips=None):
     done, missed, fine = 0, [], bool(joined)
     _BOXES[None] = None
     for fp in board.GetFootprints():
-        if _is_connector(fp) or chips and len(list(fp.Pads())) < 5 or chips is False and _uid(fp) in _DONE:
+        if _is_connector(fp) or fp.GetReference() in BALLS or chips and len(list(fp.Pads())) < 5 or chips is False and _uid(fp) in _DONE:   # plan-fix v1.18
             continue
         if chips:
             _DONE.add(_uid(fp))
@@ -3946,7 +3964,7 @@ def pin_vias(board, power, keep=(), group=None, reach=5.0):
     outside both parts, a short track to the part's pad on the bottom. Nearest pairs first. Returns the count."""
     tops, lows = {}, []
     for fp in board.GetFootprints():
-        if fp.GetReference().startswith("TP"):
+        if fp.GetReference().startswith("TP") or fp.GetReference() in BALLS:   # plan-fix v1.18
             continue
         for pad in fp.Pads():
             n = pad.GetNetname()
@@ -4099,6 +4117,9 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     except Exception:
         pass
     fab_rules.settings(pcbnew, ds, LIMITS)   # plan-fix v1.15
+    if LIMITS:   # plan-fix v1.18
+        ds.m_SolderMaskMinWidth = mm(extra_rules.mask_web(EXTRA, LIMITS["oz"]))
+        bga.settings(sys.modules[__name__], ds, spec, LIMITS)
     fab_pads = []
 
     nets = {}
@@ -4157,6 +4178,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
         placed.append((part, fp))
 
     by_ref = {part["ref"]: (part, fp) for part, fp in placed}
+    BALLS.update(bga.find(sys.modules[__name__], board))   # plan-fix v1.18
     extra_keep = []                           # via keep-outs beyond the courtyards (the Pico's body)
     occupied, fixed, outside = [], set(), []
     anchors = {}                              # module -> list of centres of its placed parts
@@ -4433,6 +4455,14 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     low = [box(f) for f in board.GetFootprints() if f.GetLayer() == pcbnew.B_Cu        # what is really in the way on the bottom
            or any(q.GetAttribute() in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_NPTH) for q in f.Pads())]
     fids += add_fiducials(board, low, width, height, int(layout.get("fiducials", 3)), True, len(fids) + 1)
+    if not TINY and not GIVEN and LIMITS and layout.get("fiducials", 3):   # plan-fix v1.18: two more at ball grids and chips with very fine pins
+        try:
+            more, none = bga.local_fiducials(sys.modules[__name__], board, occupied, width, height, len(fids) + 1)
+            fids += more
+            if none:
+                notes.append("no room for two fiducials beside: " + ", ".join(none))
+        except Exception as e:
+            notes.append(f"no fiducials beside fine chips: {str(e)[:120]}")
     for ref in fids:                              # fiducial: its 2 mm mask opening stays clear of tracks
         fb = box(board.FindFootprintByReference(ref))
         c = 0.0 if GIVEN else 0.3
@@ -4479,6 +4509,14 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     if route and not outside and layout.get("pour") and not GIVEN_TRACKS:
         try:
             joined = set()
+            if BALLS:   # plan-fix v1.18
+                BOARD_WH[0], BOARD_WH[1] = width, height
+                routing["ball_grids"] = bga.fan_out(sys.modules[__name__], board, set(layout.get("power_nets") or []) | {"GND", layout["pour"].get("net", "GND")}, LIMITS, FINE)
+                FANS[:] = [bga.area(sys.modules[__name__], board, r) for r in sorted(BALLS)]
+                for r_, g_ in routing["ball_grids"].items():
+                    step(f"{r_}: {g_['balls']} balls, {g_['vias']} vias between them" + (f", no room at {', '.join(g_['no_room'][:8])}" if g_["no_room"] else ""))
+                    if g_["no_room"]:
+                        notes.append(f"WARNING {r_}: no room for a via at {', '.join(g_['no_room'][:12])}")
             if modules:
                 routing["thermal_vias"], joined = thermal_vias(board, layout["pour"].get("net", "GND"))
                 joins, first = {}, set()
@@ -4562,9 +4600,12 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                     usb_dsn_class(dsn, [(c["p"], c["n"]) for c in z_plan["pairs"] if c["width"] == w], "F.Cu B.Cu" if modules else "F.Cu", w, f"PAIR{k}")
                 for k, w in enumerate(sorted({c["width"] for c in z_plan.get("singles") or []})):
                     usb_dsn_class(dsn, [[c["net"]] for c in z_plan["singles"] if c["width"] == w], "F.Cu B.Cu" if layers >= 6 else "F.Cu", w, f"LINE{k}")
+            if LIMITS and not EXEMPT and not TINY:   # plan-fix v1.18
+                routing["router_rules"] = extra_rules.dsn(dsn, EXTRA, FINE[1], 0.004 if BALLS and FINE[2] - LIMITS["gap"] < 0.004 else 0.0)
             e = EDGE_COPPER + 0.05                # board edge: tracks keep 0.5 mm + clearance off the edge
             routing["copper_keepouts"] = add_wire_keepouts(dsn, wire_keep + [(0, 0, width, e), (0, height - e, width, height),
-                                                                            (0, 0, e, height), (width - e, 0, width, height)])
+                                                                            (0, 0, e, height), (width - e, 0, width, height)],
+                                                           ("F.Cu", "B.Cu") + tuple(f"In{i}.Cu" for i in range(1, layers - 1)))   # plan-fix v1.18: inner layers too
             routing["no_tracks_under_parts"] = 0 if EXEMPT.get("under_parts") else (
                 add_wire_keepouts(dsn, body_keepouts(board, quads=True, side=pcbnew.F_Cu, m=0.3), ("F.Cu",))
                 + add_wire_keepouts(dsn, body_keepouts(board, quads=True, side=pcbnew.B_Cu, m=0.3), ("B.Cu",))
@@ -4714,6 +4755,8 @@ def finish(spec, width, height, layers, out_dir):
     routing["tracks"] = sum(1 for t in tracks if t.GetClass() in ("PCB_TRACK", "TRACK", "PCB_ARC"))
     routing["vias"] = sum(1 for t in tracks if t.GetClass() in ("PCB_VIA", "VIA"))
     BOARD_WH[0], BOARD_WH[1] = width, height
+    BALLS.update(bga.find(sys.modules[__name__], board))   # plan-fix v1.18
+    FANS[:] = [bga.area(sys.modules[__name__], board, r) for r in sorted(BALLS)]
     step(f"{routing['tracks']} track pieces and {routing['vias']} vias on the board" + (": cleaning up widths, angles and pad entries" if routing.get("imported") else ""))
     if routing.get("imported"):
         try:
@@ -4769,6 +4812,10 @@ def finish(spec, width, height, layers, out_dir):
             lines_ = {c["net"]: c["width"] for c in ((((spec.get("board") or {}).get("layout") or {}).get("impedance") or {}).get("singles") or [])}
             if lines_:   # plan-fix v1.17
                 routing["lines_widened"] = fatten(board, lines_, FINE[2])
+            if LIMITS and (LIMITS["extended"] or LIMITS["drills"]) and not EXEMPT:   # plan-fix v1.18: fine tracks only where they are needed
+                std_ = fab_rules.limits({"oz": LIMITS["oz"], "thick": LIMITS["thick"]}, layers)
+                own_ = PAIR_NETS | set(lines_) | set(state.get("widths") or {})
+                routing["fine_tracks_widened"] = fatten(board, {str(n): std_["track"] for n in board.GetNetsByName().keys() if str(n) and str(n) not in own_}, std_["gap"])
             routing["dangling_removed"] = drop_tiny(board)
             routing["joins_on_diagonals"] = joins_on_diagonals(board)
         except Exception as e:
@@ -4941,6 +4988,16 @@ def finish(spec, width, height, layers, out_dir):
                     f"{r} at {x:g}, {y:g}, rotation {a:g}" for r, (x, y, a) in w["parts"].items()))
         except Exception as e:
             routing["made_room_error"] = str(e)[:200]
+    if LIMITS and not EXEMPT and routing.get("imported") and os.environ.get("KICAD_AGENT_EXTRA_RULES", "1") != "0" and layout.get("extra_rules", True):   # plan-fix v1.18
+        try:
+            step("vias for the current, ground beside fast signals, solder paste")
+            routing["extra"] = extra_rules.improve(sys.modules[__name__], path, out_dir, spec, state, step)
+            if routing["extra"].get("hot_vias"):
+                state["notes"].append("WARNING too much current through single vias: " + "; ".join(routing["extra"]["hot_vias"][:4]))
+            if routing["extra"].get("no_return_via"):
+                state["notes"].append("no room for a ground via beside the layer change of: " + ", ".join(routing["extra"]["no_return_via"][:6]))
+        except Exception as e:
+            routing["extra"] = {"error": str(e)[:200]}
     if ((spec.get("board") or {}).get("layout") or {}).get("teardrops", True) and (routing.get("tracks") or routing.get("given_tracks")):
         try:   # plan-fix v1.10: last, when no track moves any more
             import teardrops
@@ -4986,6 +5043,10 @@ def finish(spec, width, height, layers, out_dir):
             os.remove(os.path.join(out_dir, f))
         except OSError:
             pass
+    if LIMITS and os.environ.get("KICAD_AGENT_EXTRA_RULES", "1") != "0" and layout.get("extra_rules", True):   # plan-fix v1.18
+        got_, more_ = extra_rules.measure(sys.modules[__name__], check, spec, state, width, height, BALLS, LIMITS)
+        routing.setdefault("extra", {}).update(got_)
+        state["notes"] += more_
     step("KiCad's rule check")
     checked = drc(path, out_dir)
     lay_fab = ((spec.get("board") or {}).get("layout") or {}).get("fab") or {}   # plan-fix v1.15
@@ -5173,11 +5234,16 @@ def main():
     if hints.get("exempt") and not TINY:
         print(f"the exemptions in the brief are for 6-layer boards up to {TINY_MM:g} x {TINY_MM:g} mm: not used here", file=sys.stderr, flush=True)
     os.makedirs(out_dir, exist_ok=True)
+    EXTRA.update(((spec.get("board") or {}).get("layout") or {}).get("extra") or {})   # plan-fix v1.18
     if stage == "check":
         place(spec, width, height, layers, out_dir, True, only_check=True)
         return
     if stage == "fix":                      # plan-fix v1.11: work on the finished board in out_dir once more
         import pcb_fix
+        if any(bga.from_name(p.get("footprint")) for p in spec.get("parts") or []):   # plan-fix v1.18
+            b_ = pcbnew.LoadBoard(os.path.join(out_dir, spec["name"] + ".kicad_pcb"))
+            BALLS.update(bga.find(sys.modules[__name__], b_))
+            FANS[:] = [bga.area(sys.modules[__name__], b_, r) for r in sorted(BALLS)]
         print(json.dumps(pcb_fix.stage(sys.modules[__name__], spec, width, height, layers, out_dir)))
         return
     if stage in ("place", "all"):

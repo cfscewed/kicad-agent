@@ -129,3 +129,15 @@ The program keeps these limits by itself. They tell you how much room tracks and
 - Plan for the standard rules. The program tries the extended ones by itself when a board can't be finished with the standard ones.
 - Openings in the stencil and the gaps between them 0.152 mm or more, silkscreen lines 0.15 mm, cut-outs in the board 1 mm wide or more.
 - Only holes through the whole board. Blind and buried vias need laser drilling: don't plan with them.
+
+## Spacing, vias and ball grids (plan-fix v1.18)
+The program keeps or checks these by itself. They tell you what to leave room for.
+- Nets above 30 V keep 0.3 mm to other copper, above 100 V 0.8 mm. Keep their parts together at one place and away from the low voltage parts.
+- Supplies that change layers need several vias: about one 0.3 mm via for each 0.5 mm of track width. Leave room for them beside converters.
+- A clock or other fast signal that changes layers needs a ground via within 5 mm. It never runs across a gap in the ground.
+- Nothing runs within 0.8 mm of a fast pair, no clock within 1.3 mm.
+- Small parts stand 0.25 mm apart or more, connectors and crystals 0.5 mm, a ball grid 1 mm from everything. Large parts stay 3.2 mm away from the board edge.
+- Ball grids (BGA): the two outer rings leave on the top layer, all other balls through vias between the balls. So nothing stands on the bottom under a
+  ball grid; its capacitors stand close round it. Leave 5 mm free on every side where signals leave.
+- Ball pitch 0.8 mm and more works with the standard rules, 0.65 mm needs the extended ones, less needs laser vias: say in `why` that the agent can't draw those.
+- More than about 100 balls in use need 6 layers.

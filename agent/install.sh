@@ -19,7 +19,7 @@ if [ ! -f "$CFG/machines.env" ] && [ -f "$K/pcb.py" ]; then
   else echo "Make $CFG/machines.env first (see config/machines.env.example). Nothing changed."; exit 1; fi
 fi
 # import the new code before touching the installed one
-(cd "$HERE" && PYTHONDONTWRITEBYTECODE=1 "$PY" -c 'from kicad_agent import planner, brief_plan, board_rules, pcb, layout_step, part_step, whole_check, power_tree, design_review, simulate, bom_gate, fab_rules, kicad_host, pairs') \
+(cd "$HERE" && PYTHONDONTWRITEBYTECODE=1 "$PY" -c 'from kicad_agent import planner, brief_plan, board_rules, pcb, layout_step, part_step, whole_check, power_tree, design_review, simulate, bom_gate, fab_rules, kicad_host, pairs, bga, extra_rules') \
   || { echo "The new code does not import. Nothing changed."; exit 1; }
 if [ -d "$K" ]; then
   BK="$AG/backups/repo-install-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$BK"

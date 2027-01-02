@@ -26,6 +26,7 @@ ROUTE_SECONDS = int(os.environ.get("FREEROUTING_SECONDS", "900"))
 PI_HOST = (PI, IMAGE, FREEROUTING_JAR)   # plan-fix v1.13
 KEEP = KEEP + (".csv",)   # agent-rules v4.7: + PnP .csv
 KEEP = KEEP + (".xlsx",)   # agent-rules v4.8: + JLCPCB .xlsx
+KEEP = KEEP + (".kicad_dru",)   # plan-fix v1.18: spacing rules by voltage
 # plan-fix v1.11: connections still open: small parts make room, and when that is not enough the board is placed and routed again
 FIX_SECONDS = int(os.environ.get("KICAD_AGENT_FIX_SECONDS", "900"))      # per round, for moving small parts; 0 = off
 ROUNDS = max(1, int(os.environ.get("KICAD_AGENT_ROUTE_ROUNDS", "3")))     # at most this many rounds of placing and routing; the best board is kept
@@ -119,7 +120,7 @@ def pack(spec: dict) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         _jlc = BUILDER.with_name("jlcfab.py")   # agent-rules v4.8: JLCPCB BOM/CPL writer, imported by pcb_build.py
-        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py", "pcb_fix.py", "copper.py", "power_tree.py", "fab_rules.py", "pair_route.py")   # plan-fix v1.6, v1.10
+        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py", "pcb_fix.py", "copper.py", "power_tree.py", "fab_rules.py", "extra_rules.py", "bga.py", "pair_route.py")   # plan-fix v1.6, v1.10
                       if BUILDER.with_name(f).exists())
         for name, data in ((("spec.json", json.dumps(spec).encode()), ("pcb_build.py", BUILDER.read_bytes())) + _more
                            + ((("jlcfab.py", _jlc.read_bytes()),) if _jlc.exists() else ())):
@@ -251,7 +252,23 @@ def plan_fab(spec: dict) -> dict:   # plan-fix v1.15
     if not small:                                            # the exemptions of a brief are only used on such a tiny board
         hints.pop("exempt", None)
     layout["fab"] = fab_rules.asked_for(fab, hints, int(spec["board"].get("layers") or 2))
+    plan_extra(spec, text)   # plan-fix v1.18
     return layout["fab"]
+
+
+def plan_extra(spec: dict, text: str) -> None:   # plan-fix v1.18
+    """Voltages above 30 V, the colour of the solder mask, and the rules that a ball grid needs from the start. Mains voltage stops the run."""
+    from . import bga, board_rules, brief_plan, extra_rules, fab_rules, power_tree
+    layout, layers = spec["board"]["layout"], int(spec["board"].get("layers") or 2)
+    rails = brief_plan.rail_volts(board_rules.IDEA or "") or {n: v[0] for n, v in ((layout.get("extra") or {}).get("volts") or {}).items()}
+    layout["extra"] = extra_rules.plan(spec, rails, power_tree.volts, text)
+    layout["fab"], notes = bga.rules_for(spec, layout["fab"], lambda f: fab_rules.limits(f, layers))
+    layout["extra"]["notes"] = notes
+    layout["extra_rules"] = os.environ.get("KICAD_AGENT_EXTRA_RULES", "1") != "0"
+    for n in notes:
+        say("pcb", n)
+    if layout["extra"]["volts"]:
+        say("pcb", "spacing by voltage: " + ", ".join(f"{n} {v[0]:g} V, {v[1]:g} mm" for n, v in layout["extra"]["volts"].items()))
 
 
 def plan_impedance(spec: dict) -> dict:   # plan-fix v1.17
@@ -314,7 +331,7 @@ def make_pcb(spec: dict, folder: Path) -> str:
                     said += f". Tried with {name} too: {what_new}, so the first board stays"
                     continue
                 for x in ("pcb_report.json", "drc.json", "layout_check.json", "freerouting.log") + tuple(
-                        spec["name"] + e for e in (".kicad_pcb", ".kicad_pro", "-BOM.xlsx", "-BOM.csv", "-PNP.xlsx", "-PNP.csv")):
+                        spec["name"] + e for e in (".kicad_pcb", ".kicad_pro", ".kicad_dru", "-BOM.xlsx", "-BOM.csv", "-PNP.xlsx", "-PNP.csv")):
                     (folder / x).unlink(missing_ok=True)     # nothing of the first board stays beside this one
                 for f in out.iterdir():
                     (folder / f.name).write_bytes(f.read_bytes())
@@ -399,6 +416,11 @@ def _build_board(spec: dict, folder: Path, again: bool = False) -> str:   # plan
         ok_ = [n for n in (r.get("impedance") or {}).get("lines") or [] if not n.startswith("WARNING")]
         if ok_:
             parts.append("; ".join(ok_))
+    for n in ((board.get("layout") or {}).get("extra") or {}).get("notes") or []:   # plan-fix v1.18
+        parts.append("check: " + n)
+    for ref, g in (r.get("ball_grids") or {}).items():
+        parts.append(f"{ref}: {g['balls']} balls {g['pitch']:g} mm apart, {g['vias']} vias drawn between them")
+    parts += [n for n in rep.get("notes", []) if n.startswith(("spacing by voltage", "stencil: ", "large parts closer")) or "pairs of plated holes are closer" in n and not n.startswith("WARNING")]
     if r.get("bom_missing"):   # plan-fix v1.12
         from .bom_gate import text as _bom_text
         parts.append(_bom_text(r["bom_missing"], spec["name"]))

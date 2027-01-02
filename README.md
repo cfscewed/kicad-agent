@@ -2,7 +2,7 @@
 
 Turns a board description into a KiCad 9 schematic and PCB, using a local LLM (Qwen through llama.cpp). It splits the
 brief into modules, designs each one, applies the board rules, places and routes the PCB, and saves the project to the
-NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.17.
+NAS and Forgejo. Version: agent-rules v5.0 + plan-fix v1.18.
 
 ## What is where
 
