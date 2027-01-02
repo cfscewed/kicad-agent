@@ -226,6 +226,8 @@ def _tries(step, what: str, waits=(20, 40, 60)):
 
 def store(name: str, folder: Path, new: bool = False) -> str:
     """Copies the finished files of a project to its NAS folder and pushes them to Forgejo. new: the NAS folder must not exist yet."""
+    from . import models3d   # plan-fix v1.19: the 3D models go into the board file before it is copied
+    models = models3d.for_store(name, folder)
     files = [folder / "spec.json", folder / "nets.json"] + sorted(folder.glob("*.kicad_*")) + sorted(folder.glob("*.csv"))
     old = [f"{name}-{x}" for x in ("BOM-JLCPCB.xlsx", "BOM-JLCPCB.csv", "CPL-JLCPCB.xlsx", "CPL-JLCPCB.csv", "pos.csv")]
     renamed = (folder / f"{name}-PNP.xlsx").exists()
@@ -271,6 +273,7 @@ def store(name: str, folder: Path, new: bool = False) -> str:
     except RuntimeError as e:
         lost.append(str(e))
         report += "\nForgejo: NOT pushed"
+    report += models   # plan-fix v1.19
     if lost:
         report += (f"\nThe finished design is in {folder}. To copy it again without building it: "
                    f"python3 rebuild_pcb.py {name} --save-only\n" + "\n".join(lost))

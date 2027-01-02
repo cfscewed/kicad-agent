@@ -1,11 +1,16 @@
 """3D models for the Altium board: the STEP files that KiCad's footprints name.
 
-Looked for in KiCad's own folders on this machine, in the cache, then at KiCad's public library (each file is fetched once)."""
+Files stored inside the board (KiCad 9's embedded files, kicad-embed://) come first. The others are looked for in KiCad's own folders on this machine, in the cache, then at KiCad's public library (each file is fetched once)."""
+import base64
 import os
 import re
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import zstandard
+
+from .sexpr import all_, one
 
 CACHE = Path(os.environ.get("ALTIUM_AGENT_HOME", Path.home() / "altium-agent")) / "cache" / "3dmodels"
 WEB = os.environ.get("ALTIUM_3D_URL", "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/9.0.6")
@@ -13,8 +18,27 @@ PLACES = [p for p in (os.environ.get("KICAD_3DMODELS"), "/usr/share/kicad/3dmode
 POINT = re.compile(rb"CARTESIAN_POINT\s*\(\s*'[^']*'\s*,\s*\(\s*([-\d.Ee+]+)\s*,\s*([-\d.Ee+]+)\s*,\s*([-\d.Ee+]+)\s*\)")
 
 
-def fetch(path, folder):
+def embedded(board):
+    """{name: bytes} of the files stored in a board and in its footprints. One that can't be read is left out, and then counts as not found."""
+    out = {}
+    for holder in [board, *all_(board, "footprint")]:
+        for f in all_(one(holder, "embedded_files") or [], "file"):
+            name, data = one(f, "name"), one(f, "data")
+            if not name or not data:
+                continue
+            try:
+                raw = base64.b64decode("".join(str(x) for x in data[1:]).replace("|", ""))
+                out.setdefault(str(name[1]), zstandard.ZstdDecompressor().decompressobj().decompress(raw))
+            except (ValueError, zstandard.ZstdError):
+                pass
+    return out
+
+
+def fetch(path, folder, stored=None):
     """The bytes of one model, or None."""
+    if path.startswith("kicad-embed://"):
+        data = (stored or {}).get(path[len("kicad-embed://"):])
+        return data if data and data.lstrip().startswith(b"ISO-10303") else None          # Altium takes STEP, not VRML
     rel = re.sub(r"\.(wrl|stp|STEP|STP)$", ".step", re.sub(r"^\$\{[^}]*\}/", "", path))
     tries = []
     if "$" not in path:
@@ -44,9 +68,10 @@ def fetch(path, folder):
     return data
 
 
-def get(paths, folder):
+def get(paths, folder, board=None):
+    stored = embedded(board) if board and any(p.startswith("kicad-embed://") for p in paths) else {}
     with ThreadPoolExecutor(8) as ex:
-        found = dict(zip(paths, ex.map(lambda p: fetch(p, Path(folder)), paths)))
+        found = dict(zip(paths, ex.map(lambda p: fetch(p, Path(folder), stored), paths)))
     out = {}
     for p, data in found.items():
         if data:

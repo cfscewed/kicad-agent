@@ -776,7 +776,7 @@ def pad_shape(p, form, w, h):
 def convert(folder, name, out, sch, log=print):
     brd = Board(folder, name, sch, log)
     log("fetching the 3D models")
-    b = brd.build(models.get(sorted({str(m[1]) for f in all_(brd.t, "footprint") for m in all_(f, "model") if not flag(m, "hide")}), folder))
+    b = brd.build(models.get(sorted({str(m[1]) for f in all_(brd.t, "footprint") for m in all_(f, "model") if not flag(m, "hide")}), folder, brd.t))
     b.save(Path(out) / f"{name}.PcbDoc")
     log("board: " + ", ".join(f"{v} {k}" for k, v in brd.count.items()))
     lib = Path(out) / "_lib.PcbDoc"

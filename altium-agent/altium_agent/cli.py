@@ -31,7 +31,11 @@ def say(text):
 
 
 class Stop(Exception):
-    """Ends the run with a message for the user."""
+    """Ends the run with a message for the user. missing: the board of the .md is not on Forgejo yet, so it can be built first."""
+
+    def __init__(self, text, missing=""):
+        super().__init__(text)
+        self.missing = missing
 
 
 def outdir():
@@ -70,16 +74,19 @@ def run(ask, out=None, save=True, log=say):
             raise Stop(f"I can't reach Forgejo: {why}.") from None
         warn.append(f"Forgejo can't be reached ({why}), so I used the copy on this computer and saved nothing there.")
     name, others, where = find.choose(ask.get("words", ""), ask.get("files") or [], ask.get("earlier") or [], names, fj.built if fj else lambda n: "")
+    if not name and ask.get("since"):
+        raise Stop("The board was not saved as a finished project this time, so there is no Altium project yet. When it gets finished in this chat, I convert it then.")
     if not name:
         looked = f"There is no project called **{where}** on Forgejo." if where else "I don't know which project you mean."
         raise Stop(looked + (" The closest: " + ", ".join(f"`{n}`" for n in others) + "." if others else " The newest: " + ", ".join(f"`{n}`" for n in names[:6]) + "." if names else "")
                    + "\n\nAttach the board's .md, or name the project, for example *convert " + (others or names or ["my-board"])[0] + " to altium*."
-                   + (" If the board isn't built yet, start with *Build this board*." if where else ""))
+                   + (" If the board isn't built yet, start with *Build this board*." if where else ""),
+                   missing=where if fj and where and where in {find.slug(n) for n in [*(ask.get("named") or []), *(n for f in ask.get("files") or [] for n in find.NAMED.findall(f.get("text", "")[:20000]))]} else "")
     log(f"project {name}, named in {where}")
     if ask.get("since") and fj:                                     # asked together with "build this board": only a board that was built just now
         at = fj.built(name)
         if not at or datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() < ask["since"] - 2:
-            raise Stop("The board was not saved as a finished project this time, so there is no Altium project yet.")
+            raise Stop("The board was not saved as a finished project this time, so there is no Altium project yet. When it gets finished in this chat, I convert it then.")
     if others:
         warn.append(f"There are other versions of this board: {', '.join(f'`{n}`' for n in others[:6])}. I took the one built last, `{name}`. To get another one, name it.")
     with tempfile.TemporaryDirectory(prefix="altium-") as tmp:
@@ -159,7 +166,7 @@ def main(argv=None):
         except BlockingIOError:
             res = {"ok": False, "answer": "Another project is being converted right now. Send this again in a minute."}
         except Stop as e:
-            res = {"ok": False, "answer": str(e)}
+            res = {"ok": False, "answer": str(e), "missing": e.missing}
         except package.NotRight as e:
             res = {"ok": False, "answer": f"I stopped and saved nothing: {e}"}
         except Exception as e:

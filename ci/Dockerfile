@@ -7,6 +7,8 @@ RUN echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sou
  && apt-get install -y --no-install-recommends -t trixie-backports kicad kicad-symbols kicad-footprints \
  && apt-get install -y --no-install-recommends git nodejs ca-certificates zip rsync python3 python3-openpyxl librsvg2-bin libgl1-mesa-dri xvfb xauth \
  && rm -rf /var/lib/apt/lists/*
+COPY models3d.py /usr/local/bin/kicad-3d
+RUN chmod +x /usr/local/bin/kicad-3d
 COPY kicad-build.sh /usr/local/bin/kicad-build
 COPY kicad-publish.sh /usr/local/bin/kicad-publish
 COPY bom2xlsx.py /usr/local/bin/bom2xlsx

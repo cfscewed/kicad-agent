@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# altium_agent_v1: turns KiCad projects from Forgejo into Altium projects, from the dashboard chat or the command line.
+# altium_agent_v1.2: turns KiCad projects from Forgejo into Altium projects, from the dashboard chat or the command line.
 # Installs ~/altium-agent with its own Python packages (about 400 MB) and adds one block to the dashboard. The KiCad agent isn't touched.
 # Usage: bash install.sh [--no-dashboard] [--force]      Safe to run again.
 # Undo:  bash ~/altium-agent/rollback_altium_v1.sh

@@ -9,7 +9,9 @@ In the dashboard chat, attach the board's `.md` and write `make this an altium p
 
 - `convert my-board to altium`, or `/altium my-board`
 - `make this an altium project` later in a chat where the `.md` was sent before
-- `Build this board and make it an altium project`: builds first, then converts
+- `Build this board and make it an altium project`: always builds first, then converts
+
+A board that isn't on Forgejo yet is built by the KiCad agent first, if the `.md` has a `Design name:` line. When the agent asks about a part, answer it: the Altium project follows when the board is built.
 
 The project is found by the line ``Design name: `my-board` `` in the `.md`. With several versions of a board (`my-board`, `my-board-2`) the one built last is taken, and the reply says so.
 The reply has a download. The files are also saved in the folder `altium/` of the project on Forgejo, and as a zip in the project's folder on the NAS.
@@ -29,7 +31,7 @@ Before anything is saved, the finished Altium files are read back. Every net mus
 
 - It is written for schematics as the KiCad agent draws them: pages joined by global labels. Sheet pins, hierarchical labels and buses are refused with a message.
 - KiCad boards of the agent don't say how thick the layers are. The usual JLCPCB stack-up is used then.
-- 3D models come from KiCad's public library. A model that isn't there is left out and listed in `README.txt`.
+- 3D models stored in the board are used as they are (STEP only), the others come from KiCad's public library. A model that isn't there is left out and listed in `README.txt`.
 - Spacing rules by voltage (`.kicad_dru`) become Altium rules. Other custom rules are listed.
 - A BOM is added only when the KiCad project has a complete one.
 

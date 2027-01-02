@@ -22,6 +22,12 @@ for p in "${PROJ[@]}"; do
   for f in render-top.png render-bottom.png schematic.pdf; do
     [[ -f "$src/$f" ]] && cp "$src/$f" "$dst/$f"
   done
+  rm -f "$dst/render-3d.png" "$dst/$p.step" "$dst/$p-step.zip"   # kicad-ci v4.4: the 3D files, never those of an older build
+  [[ -s "$src/render-3d.png" ]] && cp "$src/render-3d.png" "$dst/"
+  if [[ -s "$src/$p.step" ]]; then
+    if [[ $(stat -c %s "$src/$p.step") -lt 40000000 ]]; then cp "$src/$p.step" "$dst/"
+    else (cd "$src" && zip -q - "$p.step") > "$dst/$p-step.zip"; fi   # GitHub takes no file above 100 MB
+  fi
   for x in BOM PNP; do   # kicad-ci v4.2: plain names; the copies under the old names go away
     if [[ ! -f "$src/$p-$x.xlsx" ]]; then   # kicad-ci v4.3: no complete BOM this time, so no older one stays in docs/ either
       [[ $x == BOM && -f "$src/build.log" ]] && grep -q "BOM NOT WRITTEN" "$src/build.log" && rm -f "$dst/$p-BOM.xlsx" "$dst/$p-BOM.csv"
@@ -36,7 +42,9 @@ for p in "${PROJ[@]}"; do
     block+=$'\n'"| Top | Bottom |"$'\n'"|---|---|"$'\n'
     block+="| ![top]($dst/render-top.png) | $([[ -f "$dst/render-bottom.png" ]] && echo "![bottom]($dst/render-bottom.png)") |"$'\n'
   fi
+  [[ -f "$dst/render-3d.png" ]] && block+=$'\n'"![3D view]($dst/render-3d.png)"$'\n'
   links=()
+  for x in "$p.step" "$p-step.zip"; do [[ -f "$dst/$x" ]] && links+=("[3D model (STEP)]($dst/$x)"); done
   for x in BOM PNP; do
     [[ -f "$dst/$p-$x.xlsx" ]] && links+=("[$x (Excel)]($dst/$p-$x.xlsx)")
     [[ -f "$dst/$p-$x.csv" ]] && links+=("[$x (CSV)]($dst/$p-$x.csv)")

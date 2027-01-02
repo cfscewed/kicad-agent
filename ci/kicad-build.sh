@@ -69,12 +69,16 @@ for pro in "${PROJECTS[@]}"; do
       && run "PNP" jlcfab pnp "$TMP/positions.csv" "$out/${name}-PNP.xlsx" "$pcb"
     run "PCB PDF" kicad-cli pcb export pdf --layers F.Cu,B.Cu,F.Silkscreen,B.Silkscreen,Edge.Cuts --mode-single -o "$out/pcb.pdf" "$pcb" \
       || run "PCB PDF (legacy flags)" kicad-cli pcb export pdf --layers F.Cu,B.Cu,F.SilkS,B.SilkS,Edge.Cuts -o "$out/pcb.pdf" "$pcb"
-    run "STEP" kicad-cli pcb export step --subst-models -f -o "$out/$name.step" "$pcb"
+    # kicad-ci v4.4: this image has no 3D library, so the models are put into a copy of the board first (kicad-3d = models3d.py of the KiCad agent)
+    pcb3="$TMP/$name.kicad_pcb"
+    if said=$(kicad-3d "$pcb" "$pcb3" 2>>"$LOG") && [[ -s "$pcb3" ]]; then echo "  - $said" >> "$SUMMARY"; cp "$pro" "$TMP/" 2>/dev/null
+    else pcb3="$pcb"; echo "  - 3D models: FAILED, the 3D files may show a bare board (see build.log)" >> "$SUMMARY"; fi
+    run "STEP" kicad-cli pcb export step --subst-models -f -o "$out/$name.step" "$pcb3"
     # 3D renders need an OpenGL context - try under a virtual display; harmless if it fails
     # 3D renders need OpenGL - software (llvmpipe) under a virtual display; fall back to a flat 2D render
     for side in top bottom; do
       if ! run "3D render $side" xvfb-run -a -s "-screen 0 1920x1080x24" kicad-cli pcb render --side "$side" \
-            --quality high --background opaque -w 1600 -h 1000 --zoom 0.9 -o "$out/render-$side.png" "$pcb"; then
+            --quality high --background opaque -w 1600 -h 1000 --zoom 0.9 -o "$out/render-$side.png" "$pcb3"; then
         if [[ $side == top ]]; then L="F.Cu,F.Mask,F.Silkscreen,Edge.Cuts"; else L="B.Cu,B.Mask,B.Silkscreen,Edge.Cuts"; fi
         kicad-cli pcb export svg --layers "$L" --exclude-drawing-sheet --page-size-mode 2 \
             $([[ $side == bottom ]] && echo --mirror) -o "$out/render-$side.svg" "$pcb" >>"$LOG" 2>&1 \
@@ -82,6 +86,8 @@ for pro in "${PROJECTS[@]}"; do
           && echo "  - 2D render $side: ok (3D unavailable)" >> "$SUMMARY"
       fi
     done
+    run "3D view" xvfb-run -a -s "-screen 0 1920x1080x24" kicad-cli pcb render --rotate "'-45,0,45'" --perspective \
+        --quality high --background opaque -w 1600 -h 1000 --zoom 0.7 -o "$out/render-3d.png" "$pcb3"   # kicad-ci v4.4
   fi
   rm -rf "$TMP"
   echo "::endgroup::"
