@@ -349,7 +349,7 @@ class Board:
                 thin[net] = thin.get(net, 0.0) + mm(t.GetLength())
             for r in bodies.get(t.GetLayer(), []):
                 m = ((A[0] + B[0]) / 2, (A[1] + B[1]) / 2)
-                if not GND.match(net) and any(r[0] < p[0] < r[2] and r[1] < p[1] < r[3] for p in (A, B, m)):
+                if not GND.match(net) and not (t.IsLocked() and net in getattr(self, "pairs", ())) and any(r[0] < p[0] < r[2] and r[1] < p[1] < r[3] for p in (A, B, m)):
                     self.add("under_chip", f"track of {net} runs under a part at {m[0]:.0f},{m[1]:.0f}", 1, 0, [], net)
                     break
             for s, e in ((A, B), (B, A)):
@@ -361,6 +361,8 @@ class Board:
             if net in self.rf and l > 0.5:
                 self.add("rf_layer", f"RF net {net} runs {l:.0f} mm on another layer; it belongs on the top layer", 1, 0, [], net)
         for (net, layer), at_ in corners.items():
+            if net in getattr(self, "pairs", ()):   # plan-fix v1.17: bumps that make a pair equally long are no jagged tracks
+                continue
             n = sum(1 for v in at_.values() if len(v) == 2 and abs(v[0][0] * v[1][1] - v[0][1] * v[1][0]) > 1e6)
             l = length[net, layer]
             if n > 6 and n > 6 + l / 4 and net not in pours:

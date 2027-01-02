@@ -292,6 +292,15 @@ def brief(j, only=None):
               "| Module | Ref | Value | Lib symbol | Lib footprint | Pins |", "|---|---|---|---|---|---|"]
         L += [f"| {n} | {q['ref']} | {clean(q['value'])} | {q['symbol']} | {q['footprint']} | "
               + ", ".join(f"{k}={v}" for k, v in q["pins"].items()) + " |" for n, q in rows]
+    bought = {}                                           # v1.3: part numbers the user typed in; the agent's BOM uses them as they are
+    for m in given:
+        for q in wired[m["name"]]["rows"]:
+            g = next((g for g in (j.get("parts") or {}).values() if g.get("mpn") and value(g["mpn"]) == q["value"]), None)
+            if g and g.get("maker"):
+                bought[(clean(q["value"]), q["footprint"].partition(":")[2])] = (clean(g["maker"]), clean(g["mpn"]))
+    if bought:
+        L += ["", "## Part numbers", "| Value | Footprint | Manufacturer | MFG PN |", "|---|---|---|---|"]
+        L += [f"| {v} | {fp} | {mk} | {pn} |" for (v, fp), (mk, pn) in bought.items()]
     if p["placement"]:
         L += ["", "## Placement notes (PCB)"] + [f"- {clean(x)}" for x in p["placement"]]
     notes = [clean(x) for x in p["confirm"]]

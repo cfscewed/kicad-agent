@@ -180,6 +180,8 @@ _LOOKUP: dict = {}
 
 def lookup_part(name):
     key = name.strip().upper()
+    if part_step.refs.is_ref(name):   # plan-fix v1.16: J1 is a place on the board, no part number
+        return ("missing", "", "")
     if key not in _LOOKUP:
         _LOOKUP[key] = part_step.validate_lookup(name, _lookup_part(name))   # part_maker v1.6: same part only
     return _LOOKUP[key]
@@ -245,7 +247,7 @@ def check_parts(p):
         elif status == "variant":
             lines.append(f"variant  {name:28} {sym}  <- check this is the right part/package")
         else:
-            ds = _search(name, "datasheet")
+            ds = {} if part_step.refs.is_ref(name) else _search(name, "datasheet")   # plan-fix v1.16
             files = [d.get("file") or d.get("name") or d.get("path") for d in ds.get("datasheets", [])][:2]
             missing.append((name, mod, files))
             lines.append(f"MISSING  {name:28} (module {mod})" + (f"  datasheet in index: {', '.join(map(str, files))}" if files else "  no datasheet in index"))
@@ -1031,6 +1033,8 @@ def design(idea, model):
         return ("Stopped: the design could not be split into modules, and it is too large to design in one piece. "
                 "Nothing was designed or saved. Run the same prompt again, or add a module plan table to the brief.")
     if p is not None:
+        idea = part_step.refs.resolve(p, idea, part_step._load_answers(rdir), log)   # plan-fix v1.16: J1 -> its part number
+        BR.set_idea(idea)
         log("[parts] looking up every named part in the libraries")   # plan-fix v1.9
         lines, missing = check_parts(p)
         for l in lines:
@@ -1043,6 +1047,8 @@ def design(idea, model):
                 part_step.apply_swaps(p, swaps, log)
                 idea = part_step.swap_text(idea, swaps)   # part_maker v1.5: one-module designs use the prompt
                 _cache_save(rdir, "plan", p)
+            idea = part_step.refs.with_rows(idea)   # plan-fix v1.16: fuses, headers and holders from the libraries
+            BR.set_idea(idea)
             if md:
                 A.EXTRA_OUTPUT_FILES["generated_parts.md"] = md
             lines, missing = check_parts(p)

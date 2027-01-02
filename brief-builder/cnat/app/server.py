@@ -20,7 +20,7 @@ import mdgen
 
 PORT = int(os.environ.get("BB_PORT", "8790"))
 STATIC = os.path.join(E.HERE, "static")
-VERSION = "1.0"
+VERSION = "1.3"
 WORK, STOPPED = queue.Queue(), set()
 HIDE = ("sheets",)
 
@@ -150,16 +150,75 @@ def a_answers(b, jid):
 
 
 def a_parts(b, jid):
-    j = idle(jid)
-    for name, v in (b.get("set") or {}).items():
+    j, todo = idle(jid), b.get("set") or {}
+    for name, v in todo.items():
         if name in j.get("parts", {}):
+            pn = E.check_mpn(v["mpn"]) if str(v.get("mpn") or "").strip() else ""
+            url = sheet_url(v.get("datasheet"))
+            if pn and pn != name and pn in todo and pn in j["parts"]:
+                raise ValueError(f"{pn} is also the name of another part you are changing here; change one of them first")
             j["parts"][name].update({k: str(v.get(k) or "").strip() for k in ("symbol", "footprint")})
             for k in ("symbol", "footprint"):
                 x = j["parts"][name][k]
                 if x and not E.checker({"op": "exists", "items": [[k, x]]}).get(f"{k} {x}"):
                     raise ValueError(f"{x} is not in the libraries")
+            if pn:
+                if not j["parts"][name]["symbol"]:                       # typed in, but "Find" was not pressed
+                    j["parts"][name].update(look_up(pn))
+                E.use_mpn(j, name, pn, str(v.get("maker") or ""), url)
     j["parts_ok"] = True
     start(j, "wire")
+
+
+def sheet_url(u):
+    u = str(u or "").strip()
+    if u and not re.fullmatch(r"https?://[^\s|<>\"]{4,500}", u):
+        raise ValueError("the datasheet must be a link that starts with https://")
+    return u
+
+
+def look_up(pn):
+    r = E.checker({"op": "find_part", "mpn": pn}, 180)
+    if r.get("error"):
+        raise ValueError(r["error"])
+    return {"symbol": r["symbol"], "footprint": r["footprint"]}
+
+
+def a_find(b):
+    """v1.3: is this part number in the libraries?"""
+    return look_up(E.check_mpn(b.get("mpn")))
+
+
+def a_make(b):
+    """v1.3: let the parts server make the symbol and footprint from the datasheet. The page asks for the result."""
+    pn, url = E.check_mpn(b.get("mpn")), sheet_url(b.get("datasheet"))
+    args = {"mpn": pn, "save": True}
+    if url:
+        r = E.checker({"op": "tool", "name": "fetch_datasheet", "args": {"url": url}}, 180)
+        if r.get("error") or not (r.get("saved") or r.get("file")):
+            raise ValueError(f"the datasheet could not be fetched: {r.get('error') or r.get('text') or 'no file came back'}"[:300])
+        args["datasheet"] = r.get("saved") or r["file"]
+    r = E.checker({"op": "tool", "name": "make_part", "args": args}, 180)
+    if not r.get("job"):
+        raise ValueError(f"the parts server did not start: {r.get('error') or r.get('text') or 'no answer'}"[:300])
+    return {"job": r["job"]}
+
+
+def a_made(b):
+    st = E.checker({"op": "tool", "name": "make_part_status", "args": {"job": str(b.get("job") or "")[:40]}}, 60)
+    if st.get("error"):
+        raise ValueError(str(st["error"])[:300])
+    if st.get("status") != "done":
+        return {"state": "working"}
+    r = st.get("result") or {}
+    s = r.get("summary") or {}
+    if r.get("status") == "saved":
+        return {"state": "saved", "symbol": r.get("symbol") or "", "footprint": r.get("footprint") or ""}
+    why = (s.get("errors") or []) + (r.get("errors") or []) + ([r["footprint_reason"]] if r.get("footprint_reason") else []) + \
+        (s.get("warnings") or [])
+    text = "; ".join(dict.fromkeys(str(x) for x in why)) or "no reason given"
+    text = text.replace("pins_present: no pins extracted", "its pins could not be read from the datasheet")
+    return {"state": "review" if r.get("status") == "review" else "failed", "why": text[:400], "url": r.get("review_url") or ""}
 
 
 def a_change(b, jid):
@@ -238,7 +297,7 @@ def a_search(b):
                        "footprint": h.get("footprint") or ""} for h in r.get("parts") or [] if h.get("kind", kind) == kind]}
 
 
-TOP = {"new": a_new, "check": a_check, "search": a_search, "block-delete": a_block_delete}
+TOP = {"new": a_new, "check": a_check, "search": a_search, "part-find": a_find, "part-make": a_make, "part-made": a_made, "block-delete": a_block_delete}
 ONE = {"answers": a_answers, "parts": a_parts, "change": a_change, "edit": a_edit, "stop": a_stop, "resume": a_resume,
        "delete": a_delete, "block": a_block}
 

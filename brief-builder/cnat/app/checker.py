@@ -5,6 +5,7 @@ agent code that was copied from LLM-Machine last.  checker.py <request.json> <re
   {"op": "symbols", "names": [...]}  -> {name: {"pins": {number: [name, type]}, "rules": text} or null}
   {"op": "exists", "items": [[kind, "Lib:Name"], ...]}  -> {"kind Lib:Name": bool}
   {"op": "pinplan", "module": {...}, "symbol": "Lib:Name"} -> {"text": pin assignment for the MCU, "pins": {net: number}}
+  {"op": "find_part", "mpn": number} -> {"symbol", "footprint", "how"}: this part number in the libraries, "" when it is not there
   {"op": "tool", "name": tool, "args": {...}} -> the parts server's answer
 """
 import contextlib
@@ -86,6 +87,24 @@ else:
 from kicad_agent import agent as A, board_rules as BR, brief_plan as BP, part_rules as PR, planner as P   # noqa: E402
 
 P.log = lambda m: None
+
+
+def find_part(mpn):
+    """v1.3: the symbol and footprint of a part number the user typed in, looked up by code only."""
+    out = {"symbol": "", "footprint": "", "how": ""}
+    _status, sym, _note = P.lookup_part(mpn)
+    if sym:
+        hits = json.loads(M.call_parts_tool("search_parts", {"query": sym.partition(":")[2], "kind": "symbol", "limit": 20})).get("parts") or []
+        fp = next((h.get("footprint") or "" for h in hits if f"{h.get('lib')}:{h.get('name')}" == sym), "")
+        return {"symbol": sym, "footprint": fp if fp and BR._exists("footprint", fp) else "", "how": "library"}
+    try:
+        from kicad_agent import refs                     # plan-fix v1.16: fuses, holders, headers, USB-C sockets
+    except ImportError:
+        return out
+    hit = refs.standard(mpn, M.call_parts_tool)
+    if hit and BR._exists("symbol", hit[0]):
+        out = {"symbol": hit[0], "footprint": hit[1], "how": "standard"}
+    return out
 
 
 def check(idea):
@@ -215,6 +234,10 @@ def main():
             out = {f"{k} {n}": BR._exists(k, n) for k, n in r["items"]}
         elif r["op"] == "pinplan":
             out = pinplan(r["module"], r["symbol"])
+        elif r["op"] == "find_part":
+            out = find_part(r["mpn"])
+            if TROUBLE and not out["symbol"]:
+                out["error"] = f"the parts server on cnat (port 8765) does not answer: {TROUBLE[-1]}"
         elif r["op"] == "tool":
             t = M.call_parts_tool(r["name"], r["args"])
             try:

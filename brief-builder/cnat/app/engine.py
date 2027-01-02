@@ -30,6 +30,7 @@ WIRE_ROUNDS, REVIEW_ROUNDS, CHECK_ROUNDS = 4, 2, 3
 NAME = re.compile(r"[^A-Z0-9_]+")
 NET = re.compile(r"[^A-Za-z0-9_+\-./]+")
 GND = re.compile(r"^(GND\w*|\w*GND|VSS\w*|EPAD|EP|PAD)$", re.I)
+REF = re.compile(r"(?:U|J|F|Q|D|K|L|R|C|X|Y|P|S|T|SW|JP|CN|TB|TP|FB|IC|BT|BAT|LED|ANT|RV|CON|XTAL)\d{1,3}", re.I)   # v1.2
 UNI_TVS = re.compile(r"^(SMAJ|SMBJ|SMCJ|SMF|P4SMA|P6SMB)[\d.]+A$", re.I)
 
 
@@ -69,7 +70,7 @@ Split the board into modules of at most about 35 parts each: power input, each r
 radio or analog channel, connectors. Two identical channels: describe the first, and make the second a copy (copy_of plus
 the net name changes in renames).
 parts: only ICs, modules, connectors, transistors, diodes, crystals, oscillators, switches, fuses, jumpers and special parts,
-each with its exact part number or KiCad symbol name, how many, and search words (package, function) for the library.
+each with its exact part number or KiCad symbol name (never its place on the board such as J1, F1 or U1), how many, and search words (package, function) for the library.
 Do not list resistors, capacitors, inductors, ferrite beads, LEDs or test points there; put their job in contents.
 contents: everything this module must do, with every value, pin choice and limit the request or the datasheet gives.
 nets: the nets this module shares with other modules, each with exactly the same name in every module that uses it. A net
@@ -102,7 +103,8 @@ LED a is the anode and b the cathode. For a polarized capacitor a is +. For a te
 a part that is wanted but not fitted has the value DNP. An inductor of 1uH or more has its current in its value (10uH 2A), a
 resistor of more than 0.1 W its power (20m 1W). why: a few words on its job.
 Net names: letters, digits, _ and + only. The shared nets must be used with exactly the given names. Any other net is
-internal: give it a clear name of its own that starts with the module name or the ref. Every internal net needs at least
+internal: give it a clear name of its own that starts with the module name or the ref. Never list the same capacitor again
+and again: one per supply pin and one or two bulk capacitors per rail are enough. Every internal net needs at least
 two connections."""
 
 REVIEW_RULES = """
@@ -180,6 +182,39 @@ def checker(req, timeout=1500):
             raise RuntimeError("the checker stopped: " + (r.stderr.strip().splitlines() or ["no message"])[-1][:300])
         with open(b, encoding="utf-8") as f:
             return json.load(f)
+
+
+def check_mpn(text):
+    """A part number as typed by the user, or ValueError."""
+    pn = str(text or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9\-_.+/#()]{2,59}", pn):
+        raise ValueError(f"'{pn[:60]}' is not a part number: use letters, digits and - _ . + / # ( ), without spaces or commas")
+    if REF.fullmatch(pn):
+        raise ValueError(f"{pn} is a place on the board, not a part number")
+    return pn
+
+
+def use_mpn(j, old, pn, maker="", datasheet=""):
+    """v1.3: the user gave the manufacturer's part number of a planned part: it takes the part's name everywhere."""
+    got = j["parts"].pop(old)
+    j["parts"][pn] = {**got, "mpn": pn, "maker": mdgen.clean(maker)[:60]}
+    word = re.compile(rf"(?<![\w-]){re.escape(old)}(?![\w-])") if re.search(r"\d", old) and " " not in old else None
+    for m in j["plan"]["modules"]:
+        mine = [q for q in m["parts"] if q["name"] == old]
+        for q in mine:
+            q["name"] = pn
+        if mine and not m["copy_of"]:
+            if word and old != pn:
+                m["contents"] = word.sub(lambda _: pn, m["contents"])
+            what = f"{old} ({got['role']})" if got.get("role") and old != pn else old if old != pn else got.get("role") or "this part"
+            if pn not in m["contents"]:
+                m["contents"] = m["contents"].rstrip(" .") + f". The {mdgen.clean(got.get('role') or old)} is {pn}."
+            ch = j.setdefault("changes", [])
+            new = {"module": m["name"], "text": f"The part number of {mdgen.clean(what)} is {pn}"
+                                                + (f", made by {mdgen.clean(maker)[:60]}" if maker else "") + "."
+                                                + (f" Datasheet: {datasheet}" if datasheet else "")}
+            if new not in ch:
+                ch.append(new)
 
 
 # ---------------------------------------------------------------- one run
@@ -292,6 +327,16 @@ class Run:
             m["renames"] = [{k: NET.sub("", r[k]) for k in ("old", "new")} for r in m["renames"] if NET.sub("", r["old"])]
             m["copy_of"] = NAME.sub("_", m["copy_of"].upper()).strip("_")
             m["parts"] = [{**q, "qty": max(1, min(16, int(q["qty"])))} for q in m["parts"] if q["name"].strip()]
+            for q in m["parts"]:                          # v1.2: "J1" is a place on the board, not a part
+                if REF.fullmatch(q["name"].strip()):
+                    ref, text = q["name"].strip(), f"{q.get('search') or ''} {q.get('role') or ''}"
+                    pn = next((w for w in re.findall(r"[A-Z0-9][A-Za-z0-9\-./]{4,}", text)
+                               if re.search(r"[A-Z]", w) and re.search(r"\d", w) and not REF.fullmatch(w)
+                               and not re.match(r"(?:\d|SOT|SOIC|QFN|DFN|USB|[TLV]?QFP|[TM]?SSOP|SOD|SM[ABC]$)", w)), "")
+                    q["name"] = pn or re.split(r"[,;]", q.get("search") or q.get("role") or "")[0].strip() or ref
+                    if not pn:
+                        probs.append(f"{m['name']}: a part is called {ref}, which is only its place on the board. Give its exact part "
+                                     f"number or KiCad symbol name")
             if not m["name"] or m["name"] in names:
                 probs.append(f"two modules are called {m['name']}")
                 continue
@@ -497,9 +542,16 @@ class Run:
         for u in units:
             pre = re.sub(r"\d", "", u[0])
             count[pre] = count.get(pre, 0) + 1
-        for x in r.get("small_parts") or []:
+        small, same, dropped = r.get("small_parts") or [], {}, 0
+        on = [n for q in rows for n in q["pins"].values() if n != "GND"]
+        for x in small:
             pre, sym = KINDS[x["kind"]]
             a, b = tidy_net(x["a"]), tidy_net(x["b"])
+            key = (x["kind"], x["value"].strip().lower(), *sorted((a, b)))
+            same[key] = same.get(key, 0) + 1              # v1.2: the model can repeat one capacitor until the list is full
+            if same[key] > max(4, 2 + sum(on.count(n) for n in {a, b} - {"GND"})):
+                dropped += 1
+                continue
             count[pre] = count.get(pre, 0) + 1
             ref, val = f"{pre}{base + count[pre]}", mdgen.value(x["value"]) or ("TP" if pre == "TP" else "")
             if pre == "TP":
@@ -515,6 +567,11 @@ class Run:
                 probs.append(f"{x['kind']} between {a} and {b} has no value")
             rows.append({"ref": ref, "value": val or "?", "symbol": sym, "why": x["why"], "pins": pins,
                          "footprint": mdgen.footprint(x["kind"], val, a, b, self.rail(a, b), self.j["opts"].get("size", "0603"))})
+        if dropped:
+            self.log({"copies left out": dropped})
+            if len(small) >= 90:
+                probs.append(f"small_parts was full of copies of the same part ({dropped} left out), so others may be missing: list "
+                             f"every small part this module needs, each only as often as it is really fitted")
         return rows, probs
 
     def rail(self, *nets):

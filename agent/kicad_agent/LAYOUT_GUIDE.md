@@ -52,6 +52,24 @@ routing only follows it.
 - No jagged tracks: long straight runs, as few corners as possible, and room between a track and the pins next to it.
 - RF tracks stay on the top layer, with ground vias along both sides.
 
+## Differential pairs and impedance (plan-fix v1.17)
+A pair is two tracks that carry one signal: USB D+ and D-, CAN H and L, Ethernet TX+ and TX-, LVDS, HDMI. The program finds the pairs by their
+names, works out width and gap from the layer stack, and draws both tracks side by side before anything else is routed. It can only do that when
+the parts stand right. That is your part of the work:
+- The parts of a pair stand in ONE line, in the order of the signal: connector, ESD chip, series resistors, chip. No way back, no detour.
+- Both pins of a pair at one part face the next part of the pair. Turn the ESD chip so the pair runs in on one side and out on the other.
+- D+ stays on the same side all the way. When a part shows its pins in the opposite order, turn it by 180 degrees. Two lines that have to cross
+  need vias, and then it is no pair any more.
+- The two series resistors (or capacitors) of a pair stand side by side, turned the same way, at the same distance from the chip.
+- Nothing stands between the two lines, and no other part stands within 1 mm of the way. Keep crystals, converters and antennas 5 mm away.
+- Short beats everything: USB under 50 mm, ESD chip within 5 mm of the connector.
+- Pairs run on the top layer over the whole ground plane. Never plan a part, a slot or a connector row that forces them across a gap in it.
+- Lines with an impedance (the brief's impedance table, RF lines) want the same: straight, short, on top, no vias, no branches. A test pad or
+  pull-up stands right ON the line, not at the end of a stub.
+- Use `near` for the ESD chip and the series parts, and mark the nets in `nets` as "sensitive" when a pair came out long.
+- Two layers: the ground is far away, so the impedance holds only with ground copper right beside both tracks. Slow USB (12 Mbit/s) and CAN
+  are fine with that. Ethernet, HDMI, USB 3 and fast USB need 4 layers: say so in `why`.
+
 ## Connectors
 - Cable connectors stand on a board edge and face out. Antenna connectors are all on one edge, 25 mm apart or more.
 - Pin headers and jumpers that a person has to reach also stand at a board edge.

@@ -395,7 +395,11 @@ SPEC_RULES = (
     "(e.g. VCAP). Never more than 20 decoupling capacitors in a design. Do not add parts the request "
     "did not ask for (extra LEDs, test points, connectors) unless the circuit needs them to work. "
     "A design with 3 ICs should have well under 40 parts. Number refs once each (C1, C2, ...) and stop. "
-    "Leave unused pins out of pins (they become no-connects). A net with only one pin is a mistake: connect it to a real part or remove that pin entry - never add headers, test points or connectors just to give a net a second pin. Name every rail by its voltage (3V3, 5V0)."
+    "Leave unused pins out of pins (they become no-connects). A net with only one pin is a mistake: connect it to a real part or remove that pin entry - never add headers, test points or connectors just to give a net a second pin. Name every rail by its voltage (3V3, 5V0). "
+    # plan-fix v1.17
+    "Differential pairs: give both lines the same name with _P and _N at the end (ETH_TX_P, ETH_TX_N), USB_DP and USB_DM, CAN_H and CAN_L. "
+    "Behind a series resistor or capacitor the pair goes on under a new name of the same form (MCU_USB_DP, MCU_USB_DM). Both lines get the same "
+    "series parts and the same value. Never end a net that is no pair with _P or _N."
 )
 
 STD_PARTS = {

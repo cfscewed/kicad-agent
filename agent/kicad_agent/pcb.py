@@ -6,6 +6,7 @@ Needs a passwordless SSH key from LLM-Machine to the Pi, for a user in the Pi's 
 import io
 import json
 import os
+import re
 import sys
 import tarfile
 from pathlib import Path
@@ -118,7 +119,7 @@ def pack(spec: dict) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
         _jlc = BUILDER.with_name("jlcfab.py")   # agent-rules v4.8: JLCPCB BOM/CPL writer, imported by pcb_build.py
-        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py", "pcb_fix.py", "copper.py", "power_tree.py", "fab_rules.py")   # plan-fix v1.6, v1.10
+        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py", "pcb_fix.py", "copper.py", "power_tree.py", "fab_rules.py", "pair_route.py")   # plan-fix v1.6, v1.10
                       if BUILDER.with_name(f).exists())
         for name, data in ((("spec.json", json.dumps(spec).encode()), ("pcb_build.py", BUILDER.read_bytes())) + _more
                            + ((("jlcfab.py", _jlc.read_bytes()),) if _jlc.exists() else ())):
@@ -253,6 +254,35 @@ def plan_fab(spec: dict) -> dict:   # plan-fix v1.15
     return layout["fab"]
 
 
+def plan_impedance(spec: dict) -> dict:   # plan-fix v1.17
+    """Differential pairs and lines with an impedance go into the layout: who belongs together, width, gap. A wrong table in the brief stops the run."""
+    from . import board_rules, fab_rules, pairs, power_tree
+    layout, layers = spec["board"].setdefault("layout", {}), int(spec["board"].get("layers") or 2)
+    if os.environ.get("KICAD_AGENT_PAIRS", "1") == "0":
+        layout.pop("impedance", None)
+        return {}
+    brief, old = board_rules.IDEA or "", layout.get("impedance") or {}
+    if not re.search(r"(?mi)^#+.*(differential pairs?|impedance table)", brief) and old.get("tables"):      # built again without the brief: its tables still count
+        brief = old["tables"]
+    try:
+        stack = (layout.get("copper") or {}).get("stack") or power_tree.stack_given(brief, layers)
+        lim = fab_rules.limits(layout.get("fab"), layers) or {}
+        # a fuse or regulator output is no signal; the copper plan knows the supplies
+        supply = set((layout.get("copper") or {}).get("amps") or {}) | set(layout.get("power_nets") or [])
+        c = pairs.plan(spec, brief, stack, (lim.get("track") or 0.127, lim.get("gap") or 0.127), supply)
+    except Exception as e:
+        if "of the brief" in str(e):
+            raise
+        say("pairs", f"pairs and impedances not worked out: {str(e)[:160]}")
+        layout.pop("impedance", None)
+        return {}
+    c["tables"] = "\n\n".join(m.strip() for m in re.findall(r"(?msi)^#+[^\n]*(?:differential pairs?|impedance table)[^\n]*\n.*?(?=^#+\s|\Z)", brief))
+    layout["impedance"] = c
+    if c["pairs"] or c["singles"]:
+        say("pairs", pairs.text(c) + "".join("; note: " + n for n in c["notes"][:6]))
+    return c
+
+
 def make_pcb(spec: dict, folder: Path) -> str:
     """Builds the board into folder with the standard rules of the board house. When errors are left that finer tracks, gaps and vias can resolve,
     it is built again with the next finer rules, the extended ones last. Such a board is taken only when none of these errors is left."""
@@ -308,6 +338,7 @@ def _build_board(spec: dict, folder: Path, again: bool = False) -> str:   # plan
         board.setdefault("layout", {})["teardrops"] = False
     copper = plan_copper(spec)   # plan-fix v1.11
     fab = spec["board"]["layout"]["fab"] if again else plan_fab(spec)   # plan-fix v1.15
+    impedance = plan_impedance(spec)   # plan-fix v1.17
     _layout_note = "" if again else plan_layout(spec)   # plan-fix v1.6
     # plan-fix v1: big boards get longer, and at the limit the router saves what it has routed so far
     rsec = ROUTE_SECONDS if len(spec.get("parts") or []) < 150 else max(ROUTE_SECONDS, 5400 if int(board['layers']) >= 6 else 2700)
@@ -362,6 +393,12 @@ def _build_board(spec: dict, folder: Path, again: bool = False) -> str:   # plan
         parts.append(power_text(copper))
     if (r.get("voltage_drop") or {}).get("text"):
         parts.append(r["voltage_drop"]["text"] + (": " + "; ".join(r["voltage_drop"]["warnings"][:6]) if r["voltage_drop"]["warnings"] else ""))
+    if impedance.get("pairs") or impedance.get("singles"):   # plan-fix v1.17
+        from . import pairs as _pairs
+        parts.append("pairs and impedances: " + _pairs.text(impedance) + "".join("; " + n for n in impedance["notes"][:6]))
+        ok_ = [n for n in (r.get("impedance") or {}).get("lines") or [] if not n.startswith("WARNING")]
+        if ok_:
+            parts.append("; ".join(ok_))
     if r.get("bom_missing"):   # plan-fix v1.12
         from .bom_gate import text as _bom_text
         parts.append(_bom_text(r["bom_missing"], spec["name"]))

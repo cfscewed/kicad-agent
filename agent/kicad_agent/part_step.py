@@ -13,6 +13,8 @@ import os
 import re
 import time
 
+from . import refs   # plan-fix v1.16
+
 NO_MAKE_FLAG = "--no-make-parts"
 LIB = os.environ.get("KICAD_AGENT_PART_LIB", "Powell_Auto")
 JOB_TIMEOUT_S = int(os.environ.get("KICAD_AGENT_PART_TIMEOUT", "600"))
@@ -120,12 +122,18 @@ def apply_swaps(p, swaps, log):
             if to == "":
                 log(f"[parts] {n}: left out (your answer)")
                 m["prompt"] = (m.get("prompt") or "") + f" Leave out {n}: it is not in the libraries."
+                (m.get("need") or {}).pop(n, None)        # plan-fix v1.16
                 continue
             if to:
                 sym = to[1:] if to.startswith("=") else to.split(":", 1)[1]
                 log(f"[parts] {n}: {'replaced by part number ' + sym if to.startswith('=') else 'swapped for ' + to} "
                     "(your answer)")
                 m["prompt"] = (m.get("prompt") or "").replace(n, sym)
+                if n in (m.get("need") or {}):            # plan-fix v1.16
+                    m["need"][sym] = m["need"].pop(n)
+                for ref in [r for r, x in (p.get("places") or {}).items() if x.upper() == n.upper()]:
+                    p["places"][ref] = sym
+                    refs.REF_OF[sym.upper()] = ref
                 n = sym
             new.append(n)
         m["parts"] = new
@@ -157,6 +165,7 @@ def make_missing(missing, rdir, log, call_tool, lookup, forget, sleep=time.sleep
         log(f"[parts] {k}: using your earlier answer ({_say(v)}) - reply 'forget {k}' to be asked again")
     swaps.update(remembered)                              # answers from earlier designs
     swaps.update(_load_answers(rdir))                     # answers given to this run's questions
+    swaps = {k: v for k, v in swaps.items() if not refs.is_ref(k)}      # plan-fix v1.16: places are done by refs.resolve()
     if swaps:
         mods = {n.upper(): m for n, m, _f in missing}
         new_parts = [(v[1:], mods.get(k, ""), []) for k, v in swaps.items() if v.startswith("=") and k in mods]
@@ -166,7 +175,13 @@ def make_missing(missing, rdir, log, call_tool, lookup, forget, sleep=time.sleep
                 log(f"[parts] {np_[0]}: already in the library")
             elif np_[0].upper() not in {x[0].upper() for x in missing}:
                 missing.append(np_)
+    missing = refs.from_library(missing, log, call_tool, forget)        # plan-fix v1.16: fuses, headers, holders
     for name, mod, files in missing:
+        if refs.is_ref(name):                             # plan-fix v1.16: no datasheet has the name J1
+            from . import board_rules as _BR
+            results.append({"mpn": name, "module": mod, "status": "failed", "errors": [refs.why_stuck(name, _BR.IDEA)]})
+            log(f"[parts] {name}: {results[-1]['errors'][0]}")
+            continue
         r = done.get(name.upper())
         if r and r.get("status") == "saved":
             log(f"[parts] {name}: made in an earlier run ({r.get('symbol')})")
@@ -297,6 +312,8 @@ def load_global():
 
 
 def remember(mpn, value):
+    if refs.is_ref(mpn):                                       # plan-fix v1.16: only for the board that asked
+        return
     d = load_global()
     d[mpn.upper()] = {"to": value, "time": time.strftime("%Y-%m-%d %H:%M")}
     os.makedirs(os.path.dirname(ANSWERS), exist_ok=True)
@@ -322,6 +339,9 @@ def _options(r):
     errs = (s.get("errors") or []) + (r.get("errors") or [])
     mpn = r.get("mpn", "PART")
     opts = []
+    if refs.is_ref(mpn):                                       # plan-fix v1.16: J1 is a place, not a part number
+        return [{"action": "use", "label": f"Say which part it is: reply  {mpn}: use <part number>"},
+                {"action": "skip", "label": f"Leave {mpn} out and continue"}]
     if r.get("status") == "review" and not errs:
         opts.append({"action": "approve", "label": "Approve as it is - save symbol + footprint and continue"})
     for c in r.get("package_choices") or []:
@@ -347,7 +367,7 @@ def _options(r):
         opts.append({"action": "swap", "to": x["ref"], "label": f"Swap to {x['ref']} (in your libraries)"})
     if r.get("status") != "review" or errs:
         opts.append({"action": "use", "label": f"Use a different part number: reply  {mpn}: use <part number>"})
-    if _no_datasheet(r):
+    if _no_datasheet(r) or any("no pins extracted" in str(e) for e in errs):      # plan-fix v1.16
         opts.append({"action": "datasheet", "label": f"Give the datasheet link: reply  {mpn}: datasheet <URL>"})
         opts.append({"action": "retry", "label": f"I put the PDF in clusterhub/datasheets (name it {mpn}_datasheet.pdf) "
                                                  f"- reply  {mpn}: retry"})
@@ -358,10 +378,14 @@ def _options(r):
 def _headline(r):
     s = r.get("summary") or {}
     errs = (s.get("errors") or []) + (r.get("errors") or [])
-    if _no_datasheet(r):
+    if refs.is_ref(r.get("mpn")):                              # plan-fix v1.16
+        why = str(errs[0]) if errs else "no part number given"
+    elif _no_datasheet(r):
         why = "no datasheet found" + (f" ({str(errs[0])[:180]})" if errs else "")
     elif r.get("footprint_reason"):
         why = f"footprint can't be built - {r['footprint_reason']}"
+    elif errs and "no pins extracted" in str(errs[0]):         # plan-fix v1.16: say it in words
+        why = "I couldn't read its pins from the datasheet I found"
     elif errs:
         why = str(errs[0])
     elif r.get("status") == "review":
@@ -405,7 +429,11 @@ def question_for(r, more=0, start=1):
     why, pin_line = _headline(r)
     opts = _options(r)
     first, _nl, rest = why[:600].partition("\n")
-    lines = [f"{r.get('mpn')}: {first}" + (f"  [{pin_line}]" if pin_line else "")] + ([rest] if rest else [])
+    place = refs.REF_OF.get(str(r.get("mpn", "")).upper())      # plan-fix v1.16
+    if place:
+        for o in opts:
+            o["label"] = o["label"].replace(f"reply  {r.get('mpn')}:", f"reply  {place}:")
+    lines = [f"{place + ' = ' if place else ''}{r.get('mpn')}: {first}" + (f"  [{pin_line}]" if pin_line else "")] + ([rest] if rest else [])
     for i, o in enumerate(opts, start):
         o["n"] = i
         lines.append(f"  {i}. {o['label']}")
@@ -434,7 +462,8 @@ def ask(results, still, base_message, idea, rdir):
         text, opts = question_for(r, start=n)
         n += len(opts)
         blocks.append(text)
-        parts.append({"mpn": r.get("mpn"), "job": r.get("job"), "options": opts})
+        parts.append({"mpn": r.get("mpn"), "job": r.get("job"), "options": opts, "text": text,   # plan-fix v1.16
+                      "ref": refs.REF_OF.get(str(r.get("mpn", "")).upper(), "")})
     _write_pending({"idea": idea, "rdir": rdir, "parts": parts, "time": time.time()})
     head = (f"{len(rs)} part{'s' if len(rs) > 1 else ''} need{'' if len(rs) > 1 else 's'} an answer before I can "
             "design (pick one number per part):")
@@ -559,8 +588,23 @@ def answer_pending(idea, call_tool, log, lookup, forget, sleep=time.sleep):
     parts = (pend or {}).get("parts") or []
     names = [p["mpn"] for p in parts]
     answers = []                                         # (part dict or None, mpn, option)
-    for mpn, text in directives(idea, names if parts else []):
+    short, forgot = len(idea.strip()) < 1500 and "|---" not in idea, []       # plan-fix v1.16: a reply, not a new brief
+    places = {p["ref"].upper(): p["mpn"] for p in parts if p.get("ref")}
+    if parts and not short:
+        names = [n for n in names if not refs.is_ref(n)]
+    if parts and short and re.fullmatch(r"\s*(?:cancel|stop|forget it|never ?mind|abort)[\s.!]*", idea, re.I):
+        os.remove(PENDING)
+        return {"message": "OK, I dropped that board and its part questions. Nothing was designed."}
+    said = refs.read_answers(idea, names + list(places)) if parts and short else []
+    said = [(places.get(k.upper(), k), v) for k, v in said]
+    have = {k.upper() for k, _v in said}
+    if parts and not short and not names:
+        asked = []
+    else:
+        asked = [(places.get(k.upper(), k), v) for k, v in directives(idea, names + (list(places) if short else []) if parts else [])]
+    for mpn, text in said + [x for x in asked if x[0].upper() not in have]:
         if text.lower() == "forget":
+            forgot.append(mpn)
             log(f"[parts] {mpn}: earlier answer {'forgotten' if forget_answer(mpn) else 'not found'}")
             continue
         part = next((p for p in parts if p["mpn"].upper() == mpn.upper()), None)
@@ -576,10 +620,16 @@ def answer_pending(idea, call_tool, log, lookup, forget, sleep=time.sleep):
                     if o:
                         answers.append((p, p["mpn"], o))
         else:
-            o = parse_answer(idea, parts[0]["options"])
+            o = parse_answer(refs.tidy(idea), parts[0]["options"]) if len(parts) == 1 else None      # plan-fix v1.16
             if o:
                 answers.append((parts[0], parts[0]["mpn"], o))
     if not answers:
+        if short and forgot:                             # plan-fix v1.16: a reply is never designed as if it were a board
+            return {"message": f"Forgotten: {', '.join(forgot)}. I'll ask again when a board needs it."}
+        if parts and len(idea.strip()) < 300 and not refs.NEW_BOARD.search(idea):
+            return {"message": "I couldn't read a part answer in that, so nothing changed. Still open:\n\n"
+                               + open_questions(pend, parts) + "\n\n" + REPLY_HELP
+                               + "\nTo change the board itself, change the brief and send it again. To drop this board, reply  cancel."}
         return None
     if not parts:                                        # directives in a new design prompt: remember, then design
         for _p, mpn, o in answers:
@@ -604,6 +654,14 @@ def answer_pending(idea, call_tool, log, lookup, forget, sleep=time.sleep):
             ans = _load_answers(pend.get("rdir"))
             ans[mpn.upper()] = val
             _save_answers(pend.get("rdir"), ans)
+            continue
+        if refs.is_ref(mpn):                             # plan-fix v1.16: nothing to fetch or approve for a place
+            msgs.append(f"{mpn}: I need its part number first. Reply  {mpn}: use <part number>")
+            still.append(part)
+            continue
+        if act == "datasheet" and not o.get("to"):
+            msgs.append(f"{mpn}: send the link, like this:  {part.get('ref') or mpn}: datasheet https://...")
+            still.append(part)
             continue
         if not part.get("job"):                          # no earlier job on cnat (e.g. it never started): make one
             first = make_one(mpn, [], call_tool, log, sleep=sleep)
@@ -643,6 +701,15 @@ def answer_pending(idea, call_tool, log, lookup, forget, sleep=time.sleep):
             continue
         res["job"] = r["job"]
         still.append({"mpn": mpn, "result": res})
+    rest = [p for p in parts if p["mpn"].upper() not in done]                 # plan-fix v1.16: ask for the rest at once
+    if rest and not still and not msgs:
+        got = ", ".join(f"{(_p or {}).get('ref') or m}: " + ({"skip": "left out", "use": "use " + str(o.get("to")), "swap": "use " + str(o.get("to"))}
+                                    .get(o["action"], "done, it is in the libraries now")) for _p, m, o in answers)
+        pend.update(parts=rest, time=time.time())
+        body = open_questions(pend, rest)
+        _write_pending(pend)
+        return {"message": f"Noted - {got}.\n\n{len(rest)} part{'s' if len(rest) > 1 else ''} still need"
+                           f"{'' if len(rest) > 1 else 's'} an answer before I can design:\n\n{body}\n\n{REPLY_HELP}"}
     if still or msgs:                                    # ask again: parts not saved yet + parts not answered
         blocks, newparts, n = [], [], 1
         for x in still:
@@ -672,13 +739,31 @@ def answer_pending(idea, call_tool, log, lookup, forget, sleep=time.sleep):
     return {"idea": pend["idea"]}
 
 
+def open_questions(pend, parts):
+    """The questions of these parts again, numbered from 1 (plan-fix v1.16)."""
+    n, out = 1, []
+    for p in parts:
+        head = (p.get("text") or p["mpn"] + ":").splitlines()[0]
+        tail = [x for x in (p.get("text") or "").splitlines() if x.strip().startswith("(details:")]
+        lines = [head]
+        for o in p["options"]:
+            o["n"] = n
+            lines.append(f"  {n}. {o['label']}")
+            n += 1
+        out.append("\n".join(lines + tail))
+    if pend.get("parts") is not None:
+        pend["parts"] = parts
+        _write_pending(pend)
+    return "\n\n".join(out)
+
+
 def _remember_choice(mpn, o, log):
     act = o["action"]
     val = "" if act == "skip" else (o.get("to") if act == "swap" else "=" + (o.get("to") or "")) \
         if act in ("swap", "skip", "use") else None
     if val is not None:
         remember(mpn, val)
-        log(f"[parts] {mpn}: will {_say(val)} (remembered)")
+        log(f"[parts] {mpn}: will {_say(val)}" + ("" if refs.is_ref(mpn) else " (remembered)"))   # plan-fix v1.16
     return val
 
 

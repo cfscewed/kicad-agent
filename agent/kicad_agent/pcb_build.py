@@ -1265,12 +1265,19 @@ def _changed(board, new=None, gone=None):
         _ITEMS["nets"].get(code, {}).pop(gone, None)
 
 
+PAIR_NETS = set()         # plan-fix v1.17: nets of the differential pairs; their locked tracks are not touched by the clean-up
+
+
+def _held(t):   # plan-fix v1.17
+    return bool(PAIR_NETS) and t.IsLocked() and t.GetNetname() in PAIR_NETS
+
+
 def _tracks(board):
-    return list(_items(board)["tracks"].values())
+    return [t for t in _items(board)["tracks"].values() if not _held(t)]
 
 
-def _net_tracks(board, code):
-    return list(_items(board)["nets"].get(code, {}).values())
+def _net_tracks(board, code, every=False):
+    return [t for t in _items(board)["nets"].get(code, {}).values() if every or not _held(t)]
 
 
 def _vias(board):
@@ -1899,7 +1906,7 @@ def _islands(board, net, filled=None):
         for p in fp.Pads():
             if p.GetNetCode() == net:
                 items.append(("pad", p, {L for L in (pcbnew.F_Cu, *_inner(board), pcbnew.B_Cu) if p.IsOnLayer(L)}, _pad_rect_abs(p)))
-    for t in _net_tracks(board, net):
+    for t in _net_tracks(board, net, True):
         a, b = t.GetStart(), t.GetEnd()
         items.append(("track", t, {t.GetLayer()}, ((a.x, a.y), (b.x, b.y), t.GetWidth() / 2)))
     for v in _vias(board):
@@ -3145,7 +3152,42 @@ def usb_pairs(nets):
     return pairs
 
 
-def usb_dsn_class(dsn_path, pairs, layers="F.Cu", width=0.3):
+def pairs_in_line(board, layout, notes, power, fixed, gap, size):   # plan-fix v1.17
+    """ESD chips and series parts of the differential pairs into one line with the parts they join."""
+    todo = [c for c in (layout.get("impedance") or {}).get("pairs") or [] if not {c["p"], c["n"]} & power]
+    if not todo:
+        return []
+    try:
+        import pair_route
+        BOARD_WH[0], BOARD_WH[1] = size
+        got = pair_route.arrange(sys.modules[__name__], board, todo, fixed, gap)
+        if got:
+            notes.append("moved into line with their differential pair: " + ", ".join(got))
+        return got
+    except Exception as e:
+        notes.append(f"WARNING parts of the differential pairs not put in line: {str(e)[:120]}")
+        return []
+
+
+def pairs_first(board, layout, routing, power, taken):   # plan-fix v1.17
+    """Draws the differential pairs as pairs. Returns the nets that are done."""
+    todo = [{**c, "width": max(c["width"], FINE[0]), "gap": max(c["gap"], FINE[2])} for c in (layout.get("impedance") or {}).get("pairs") or []
+            if not {c["p"], c["n"]} & (set(power) | taken)]
+    if not todo:
+        return set()
+    try:
+        import pair_route
+        step(f"drawing {len(todo)} differential pairs side by side")
+        got = routing["pairs_drawn"] = pair_route.draw(sys.modules[__name__], board, todo)
+        for d in got:
+            step(f"pair {d['p']}/{d['n']}: {d['drawn']} of {d['legs']} pieces drawn as a pair" + ("; " + "; ".join(d["open"]) if d["open"] else ""))
+        return {n for d in got if d["drawn"] for n in (d["p"], d["n"])}
+    except Exception as e:
+        routing["pairs_error"] = str(e)[:200]
+        return set()
+
+
+def usb_dsn_class(dsn_path, pairs, layers="F.Cu", width=0.3, name="USB_DATA"):
     """USB data lines: their own class, top layer only (so no vias), 0.3 mm wide."""
     if not pairs:
         return 0
@@ -3159,7 +3201,7 @@ def usb_dsn_class(dsn_path, pairs, layers="F.Cu", width=0.3):
         return 0
     ind = t[t.rfind("\n", 0, k) + 1:k]
     wid = f"{width * 1000:g}" if re.search(r"\(resolution\s+um", t) else width
-    cls = (f"(class USB_DATA {' '.join(chr(34) + n + chr(34) for n in names)}\n{ind}  (circuit\n{ind}    (use_layer {layers})\n"
+    cls = (f"(class {name} {' '.join(chr(34) + n + chr(34) for n in names)}\n{ind}  (circuit\n{ind}    (use_layer {layers})\n"
            f"{ind}  )\n{ind}  (rule\n{ind}    (width {wid})\n{ind}  )\n{ind})\n{ind}")
     t = t[:k] + cls + t[k:]
     open(dsn_path, "w", encoding="utf-8").write(t)
@@ -4172,6 +4214,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     tps = []
     if modules:
         failed, tps, rf, clock = module_place(by_ref, width, height, layout, keep, notes)
+        pairs_in_line(board, layout, notes, set(layout.get("power_nets") or []) | set(rf) | set(clock), set(GIVEN), 0.15, (width, height))   # plan-fix v1.17
         heavy = (current_nets(spec) | {n for n, k in ((layout.get("hints") or {}).get("nets") or {}).items()
                                        if k == "high_current" and n in nets}) - rf
         kinds = {"rf": sorted(rf), "clock": sorted(clock), "high_current": sorted(heavy)}
@@ -4378,6 +4421,9 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
         remember(part["ref"], box(fp))
         add_pads(fp)
 
+    if not modules:   # plan-fix v1.17
+        for ref in pairs_in_line(board, layout, notes, set(layout.get("power_nets") or []), set(GIVEN), 0.6, (width, height)):
+            occupied.append(box(by_ref[ref][1]))
     outline(board, width, height, float(EXEMPT.get("corner") or layout.get("corner_radius", 1.5 if TINY else CORNER_RADIUS)))
     BOARD_WH[0], BOARD_WH[1] = width, height
     moved = refs_inside(board, width, height)
@@ -4439,6 +4485,8 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                 every = {str(n) for n in board.GetNetsByName().keys()}
                 # their tracks come first, on top, while there is room: crystals, then the radio lines (short now that their parts stand together, v1.7)
                 for what, own in (("crystal", clock), ("rf", rf)):
+                    if what == "rf":   # plan-fix v1.17
+                        first |= pairs_first(board, layout, routing, power0, set(clock) | set(rf))
                     own = {n for n in own if n not in power0 and n != layout["pour"].get("net", "GND")}
                     had = {_uid(t) for t in board.GetTracks()}
                     a = prewire(board, power0, group={}, only=own)
@@ -4464,6 +4512,8 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                 routing["kelvin_lines"] = kelvin(board, spec)
                 routing["pin_vias"] = pin_vias(board, power0, keep, joins)
                 routing["prewired"] = prewire(board, power0, group=joins, skip=first)
+            else:   # plan-fix v1.17
+                pairs_first(board, layout, routing, power0, set())
             gv, gmiss = ground_vias(board, layout["pour"].get("net", "GND"), keep, joined, False if modules else None)
             if modules:
                 gv, gmiss = gv + gc, [m for m in gm if not m.startswith("TP")] + [m for m in gmiss if not m.startswith("TP")]
@@ -4479,7 +4529,8 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
         if lost:
             problems.append("no room on the bottom for test points: " + ", ".join(lost))
         pcbnew.SaveBoard(path, board)
-    pairs = usb_pairs(nets)
+    z_plan = layout.get("impedance") or {}   # plan-fix v1.17
+    pairs = [(c["p"], c["n"]) for c in z_plan.get("pairs") or []] if layout.get("impedance") is not None else usb_pairs(nets)
     if route and not outside and not (GIVEN_TRACKS and not routing["given_open"]):      # all drawn: the router has nothing to do
         dsn = os.path.join(out_dir, "route.dsn")
         try:
@@ -4504,7 +4555,13 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
             if EXEMPT.get("under_parts"):                    # the brief allows vias and tracks under parts
                 dsn_vias_in_pads(dsn)
             routing["via_keepouts"] = 0 if EXEMPT.get("under_parts") else add_via_keepouts(dsn, via_keepouts(board, extra_keep, -FINE[2] if modules else FINE[2] if finer else 0.25))
-            routing["usb_pairs_top_only"] = usb_dsn_class(dsn, pairs, *(("F.Cu B.Cu", 0.2) if modules else ()))
+            if layout.get("impedance") is None:
+                routing["usb_pairs_top_only"] = usb_dsn_class(dsn, pairs, *(("F.Cu B.Cu", 0.2) if modules else ()))
+            else:   # plan-fix v1.17: every width its own class; a line with an impedance stays where the ground plane is right below
+                for k, w in enumerate(sorted({c["width"] for c in z_plan.get("pairs") or []})):
+                    usb_dsn_class(dsn, [(c["p"], c["n"]) for c in z_plan["pairs"] if c["width"] == w], "F.Cu B.Cu" if modules else "F.Cu", w, f"PAIR{k}")
+                for k, w in enumerate(sorted({c["width"] for c in z_plan.get("singles") or []})):
+                    usb_dsn_class(dsn, [[c["net"]] for c in z_plan["singles"] if c["width"] == w], "F.Cu B.Cu" if layers >= 6 else "F.Cu", w, f"LINE{k}")
             e = EDGE_COPPER + 0.05                # board edge: tracks keep 0.5 mm + clearance off the edge
             routing["copper_keepouts"] = add_wire_keepouts(dsn, wire_keep + [(0, 0, width, e), (0, height - e, width, height),
                                                                             (0, 0, e, height), (width - e, 0, width, height)])
@@ -4539,6 +4596,7 @@ def layout_check(board, spec, state, width, height, out_dir, tracks=False, unrou
         import pcb_check
         k = state["kinds"]
         c = pcb_check.Board(board, spec, ORIGIN, width, height, state["power"], k["rf"], k["high_current"], k["clock"])
+        c.pairs = PAIR_NETS   # plan-fix v1.17
         c.placement(_is_connector, ((spec.get("board") or {}).get("layout") or {}).get("hints"), state.get("skip") or (),
                     state.get("twins"))
         if tracks:
@@ -4708,6 +4766,9 @@ def finish(spec, width, height, layers, out_dir):
             routing["doubled_tracks_folded"] = routing.get("doubled_tracks_folded", 0) + dedupe_tracks(board)
             if state.get("widths"):
                 routing["tracks_widened"] = fatten(board, {n: w for n, w in state["widths"].items() if n not in switch_nets(spec)}, FINE[2])
+            lines_ = {c["net"]: c["width"] for c in ((((spec.get("board") or {}).get("layout") or {}).get("impedance") or {}).get("singles") or [])}
+            if lines_:   # plan-fix v1.17
+                routing["lines_widened"] = fatten(board, lines_, FINE[2])
             routing["dangling_removed"] = drop_tiny(board)
             routing["joins_on_diagonals"] = joins_on_diagonals(board)
         except Exception as e:
@@ -4774,7 +4835,8 @@ def finish(spec, width, height, layers, out_dir):
         except Exception as e:
             routing["decap_error"] = str(e)[:160]
         try:
-            state["notes"] += usb_lengths(board, [tuple(p) for p in state.get("usb_pairs", [])])
+            if layout.get("impedance") is None:   # plan-fix v1.17: else measured on the finished board
+                state["notes"] += usb_lengths(board, [tuple(p) for p in state.get("usb_pairs", [])])
         except Exception as e:
             routing["usb_error"] = str(e)[:160]
         long_bottom = [t for t in board.GetTracks() if t.GetClass() in ("PCB_TRACK", "TRACK")
@@ -4827,6 +4889,12 @@ def finish(spec, width, height, layers, out_dir):
                                                      need=(layout.get("copper") or {}).get("pour"))
         except Exception as e:
             routing["pour_error"] = str(e)[:160]
+    if (layout.get("impedance") or {}).get("pairs"):   # plan-fix v1.17
+        try:
+            import pair_route
+            pair_route.net_classes(board, layout["impedance"])
+        except Exception as e:
+            routing["net_classes_error"] = str(e)[:160]
     try:
         pcbnew.SaveBoard(path, board)
     except Exception:
@@ -4853,7 +4921,7 @@ def finish(spec, width, height, layers, out_dir):
                        fixed={g0} | planes | set(state["kinds"]["rf"]) | set(state["kinds"]["clock"]) | {n for p in state.get("usb_pairs", []) for n in p})
         step("looking for short circuits")
         try:
-            routing.update(no_shorts(path, out_dir, close, set(state["kinds"]["rf"]) | set(state["kinds"]["high_current"]) | set(state.get("power", []))))
+            routing.update(no_shorts(path, out_dir, close, set(state["kinds"]["rf"]) | set(state["kinds"]["high_current"]) | set(state.get("power", [])) | PAIR_NETS))
             if routing.get("shorts_left"):
                 state["problems"].append(f"SHORT CIRCUITS on the board: {routing['shorts_left']}. Do not order it.")
         except Exception as e:
@@ -4882,6 +4950,22 @@ def finish(spec, width, height, layers, out_dir):
             routing["teardrop_error"] = str(e)[:160]
             state["notes"].append(f"WARNING no teardrops: {str(e)[:160]}")
     check = pcbnew.LoadBoard(path)                 # proves the file opens
+    zs = layout.get("impedance") or {}
+    if zs.get("pairs") or zs.get("singles"):   # plan-fix v1.17
+        try:
+            import pair_route
+            step("differential pairs and impedance lines")
+            routing["impedance"] = pair_route.measure(sys.modules[__name__], check, zs, routing.get("pairs_drawn") or [], pour.get("net") or "GND")
+            state["notes"] += routing["impedance"]["lines"]
+            try:
+                routing["net_classes"] = pair_route.net_classes(check, zs)
+                pcbnew.SaveBoard(path, check)
+                check = pcbnew.LoadBoard(path)
+            except Exception as e:
+                routing["net_classes_error"] = str(e)[:160]
+        except Exception as e:
+            routing["impedance_error"] = str(e)[:200]
+            state["notes"].append(f"WARNING pairs and impedance lines not measured: {str(e)[:120]}")
     try:
         routing["pnp_files"], routing["pnp_counts"] = pnp_files(check, name, out_dir, width, height, spec.get("parts"))
         if BOM_NOTE:
@@ -4985,6 +5069,7 @@ def verdict(report, score):
         why.append(f"the BOM is not released, {len(miss)} lines have no manufacturer or part number")
     for k, at_ in ((((report.get("routing") or {}).get("fab") or {}).get("cannot_make")) or {}).items():   # plan-fix v1.15
         why.append(f"the board house can't make {len(at_)} x {k} ({', '.join(at_[:4])}{', ...' if len(at_) > 4 else ''})")
+    why += (((report.get("routing") or {}).get("impedance") or {}).get("faults") or [])[:6]   # plan-fix v1.17
     kinds = d.get("violations") or {}
     for k, text in (("shorting_items", "short circuits"), ("tracks_crossing", "crossing tracks"), ("items_not_allowed", "tracks or vias in a keep-out area"),
                     ("copper_edge_clearance", "copper too close to the board edge"), ("track_width", "tracks below the smallest width")):
@@ -5084,6 +5169,7 @@ def main():
             if FINE != wanted:
                 step(f"raised for it: track {wanted[0]:g} to {FINE[0]:g}, via {wanted[1][0]:g}/{wanted[1][1]:g} to {FINE[1][0]:g}/{FINE[1][1]:g}, gap {wanted[2]:g} to {FINE[2]:g} mm")
     rf_width((spec.get("board") or {}).get("layout") or {})
+    PAIR_NETS.update(n for c in (((spec.get("board") or {}).get("layout") or {}).get("impedance") or {}).get("pairs") or [] for n in (c["p"], c["n"]))   # plan-fix v1.17
     if hints.get("exempt") and not TINY:
         print(f"the exemptions in the brief are for 6-layer boards up to {TINY_MM:g} x {TINY_MM:g} mm: not used here", file=sys.stderr, flush=True)
     os.makedirs(out_dir, exist_ok=True)

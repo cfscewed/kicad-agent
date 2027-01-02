@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Board brief builder v1.1. Run this ON LLM-Machine. It copies the KiCad agent's checks and the program to cnat and
+# Board brief builder v1.3. Run this ON LLM-Machine. It copies the KiCad agent's checks and the program to cnat and
 # installs it there. Nothing on LLM-Machine is changed. Run it again after every update of the KiCad agent.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; AG="${AGENT_DIR:-$HOME/kicad-agent}"; M="$HOME/.config/kicad-agent/machines.env"
