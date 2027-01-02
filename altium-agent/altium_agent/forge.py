@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -80,7 +81,15 @@ class Forgejo:
         return p.stdout.strip()
 
     def clone(self, name, dest):
-        self.git("clone", "-q", "--depth", "1", f"{self.url(name)}.git", str(dest))
+        for last in (False, False, True):
+            try:
+                self.git("clone", "-q", "--depth", "1", f"{self.url(name)}.git", str(dest))
+                break
+            except RuntimeError:
+                if last:
+                    raise
+                shutil.rmtree(dest, ignore_errors=True)
+                time.sleep(5)
         return self.git("rev-parse", "--short", "HEAD", cwd=dest)
 
     def save(self, name, clone, made):

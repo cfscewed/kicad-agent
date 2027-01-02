@@ -34,8 +34,8 @@ for p in "${PROJ[@]}"; do
       continue
     fi
     cp "$src/$p-$x.xlsx" "$src/$p-$x.csv" "$dst/"
-    if [[ $x == BOM ]]; then rm -f "$dst/BOM.xlsx" "$dst/$p-BOM-JLCPCB.xlsx" "$dst/$p-BOM-JLCPCB.csv"
-    else rm -f "$dst/$p-CPL-JLCPCB.xlsx" "$dst/$p-CPL-JLCPCB.csv"; fi
+    if [[ $x == BOM ]]; then rm -f "$dst/BOM.xlsx" "$dst/$p"-BOM-*.xlsx "$dst/$p"-BOM-*.csv
+    else rm -f "$dst/$p"-CPL-*.xlsx "$dst/$p"-CPL-*.csv; fi
   done
   [[ ${#PROJ[@]} -gt 1 ]] && block+=$'\n'"### $p"$'\n'
   if [[ -f "$dst/render-top.png" ]]; then

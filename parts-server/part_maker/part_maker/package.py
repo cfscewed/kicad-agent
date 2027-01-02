@@ -252,7 +252,7 @@ def lcsc_package(mpn):
     """LCSC's package field for the exact part ('LQFP-64(10x10)' -> 'LQFP64')."""
     try:
         from . import lcsc
-        for c in lcsc.jlc_search(mpn):
+        for c in lcsc.part_search(mpn):
             if c["model"].upper() == mpn.strip().upper() and c.get("package"):
                 return re.sub(r"[^A-Z0-9]", "", re.sub(r"\(.*?\)", "", c["package"].upper())), c["package"]
     except Exception:  # noqa: BLE001

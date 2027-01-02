@@ -15,7 +15,7 @@ _LIBID = re.compile(r"[A-Za-z0-9_.+\-]+:[A-Za-z0-9_.,+\-]+")
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-.+/#]*")
 _VALUE = re.compile(r"\d+(?:\.\d+)?(?:[a-zµμΩ%]{1,4}|[VAWRKMF])\d*(?:[/\-].*)?$", re.I)
 _PACKAGE = re.compile(r"(?:SOT|SOIC|SOP?|SSOP|TSSOP|MSOP|QFN|DFN|U?QFN|VQFN|WSON|VSON|SON|LQFP|TQFP|QFP|BGA|LGA|DPAK|TO|SOD|SMA|SMB|SMC|"
-                      r"HSOIC|DIP|USB|RJ|IEC|IPC|AEC|RS|WS|JLC|UL|ISO|KICAD)-?[\d.]*(?:-\d+)*[A-Z]?$|USB.?C|USB\d", re.I)
+                      r"HSOIC|DIP|USB|RJ|IEC|IPC|AEC|RS|WS|UL|ISO|KICAD)-?[\d.]*(?:-\d+)*[A-Z]?$|USB.?C|USB\d|[A-Z]{3}7628|[A-Z]{3}[0-3]\d{4}H(?:-\d{3,4}[A-Z]?)?$", re.I)
 ROWS = {}        # part number -> (symbol, footprint): standard parts found in the libraries in this run
 REF_OF = {}      # part number (upper case) -> its place on the board, for the questions
 

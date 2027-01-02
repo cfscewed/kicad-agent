@@ -120,7 +120,7 @@ the parts stand right. That is your part of the work:
 - Small coax sockets (U.FL, MHF, W.FL) stand in one row on one board edge, evenly spaced, at least 10 mm apart. Choose the edge the radios
   are at. The program keeps the steps equal.
 
-## Board house: MacroFab and JLCPCB in one set (plan-fix v1.15)
+## Board house limits (plan-fix v1.15)
 The program keeps these limits by itself. They tell you how much room tracks and vias need.
 - 1 oz copper: tracks and gaps 0.127 mm or more, copper ring around a via 0.102 mm or more. 2 oz copper: 0.16 mm for tracks and gaps, 0.152 mm for the
   ring, so leave more room between chips and give supply parts wide paths.

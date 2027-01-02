@@ -1,6 +1,6 @@
 """LCSC / EasyEDA land pattern for a part number (cross-check source for the IPC footprint).
 
-  jlc_search(mpn)       JLCPCB parts search (anonymous) -> LCSC number(s) whose manufacturer part = mpn
+  part_search(mpn)      parts search (anonymous) -> LCSC number(s) whose manufacturer part = mpn
   easyeda_pads(lcsc)    EasyEDA component API -> footprint pads in mm, centred, KiCad axes (+y down)
   land_summary(pads)    pitch, pads per side, outer span, land width/length, exposed pad size
 
@@ -15,7 +15,8 @@ import re
 import time
 import urllib.request
 
-JLC_SEARCH = "https://jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList"
+SITE = "https://jlcpcb.com"          # the web address of the parts search, needed as it is
+SEARCH = SITE + "/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList"
 EASYEDA = "https://easyeda.com/api/products/{lcsc}/components"
 HEADERS = {"Accept": "application/json, text/javascript, */*; q=0.01", "Accept-Encoding": "gzip, deflate",
            "User-Agent": "Mozilla/5.0 (X11; Linux aarch64) ClusterHub part_maker", "Referer": "https://easyeda.com/"}
@@ -50,11 +51,11 @@ def _get(url, data=None, headers=None, cache_key=None, max_age=30 * 86400):
     return js
 
 
-def jlc_search(mpn):
+def part_search(mpn):
     """[{lcsc, model, brand, package}] whose model equals the MPN (or starts with it: SX1280 -> SX1280IMLTRT)."""
     body = json.dumps({"keyword": mpn, "currentPage": 1, "pageSize": 20}).encode()
-    js = _get(JLC_SEARCH, data=body, headers={"Content-Type": "application/json", "Origin": "https://jlcpcb.com",
-                                               "Referer": "https://jlcpcb.com/parts"}, cache_key=f"jlc_{mpn}")
+    js = _get(SEARCH, data=body, headers={"Content-Type": "application/json", "Origin": SITE,
+                                               "Referer": SITE + "/parts"}, cache_key=f"part_{mpn}")
     items = ((js.get("data") or {}).get("componentPageInfo") or {}).get("list") or []
     out = [{"lcsc": i.get("componentCode", ""), "model": i.get("componentModelEn", ""),
             "brand": i.get("componentBrandEn", ""), "package": i.get("componentSpecificationEn", ""),
@@ -66,8 +67,8 @@ def jlc_search(mpn):
 
 
 def placeholder(o):
-    """JLCPCB 'consigned part' listings (brand 'JLCPCB Assembly', C99... numbers) have no real footprint."""
-    return "JLCPCB ASSEMBLY" in (o.get("brand") or "").upper() or bool(re.match(r"^C99\d{6,}$", o.get("lcsc") or ""))
+    """'Consigned part' listings (brand '... Assembly', C99... numbers) have no real footprint."""
+    return (o.get("brand") or "").upper().find("PCB ASSEMBLY") >= 0 or bool(re.match(r"^C99\d{6,}$", o.get("lcsc") or ""))
 
 
 def easyeda_pads(lcsc):

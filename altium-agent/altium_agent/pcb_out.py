@@ -179,11 +179,11 @@ class Board:
             s = self.given_stack()
             out_cu, in_cu = (s.get("outer_um") or out_cu * 1000) / 1000, (s.get("inner_um") or in_cu * 1000) / 1000 if n > 2 else in_cu
             rest = total - 2 * out_cu - (n - 2) * in_cu
-            thin, er = s.get("h") or {2: rest, 4: 0.2}.get(n, 0.1), s.get("er") or {2: 4.5, 4: 4.6}.get(n, 4.05)          # the KiCad agent's own assumption (JLCPCB)
+            thin, er = s.get("h") or {2: rest, 4: 0.2}.get(n, 0.1), s.get("er") or {2: 4.5, 4: 4.6}.get(n, 4.05)          # the KiCad agent's own assumption (usual limit)
             gaps = [rest] if n == 2 else [thin if i % 2 == 0 else None for i in range(n - 1)]
             cores = gaps.count(None)
             gaps = [g if g else max((rest - thin * (n - 1 - cores)) / cores, 0.1) for g in gaps] if cores else gaps
-            self.left[f"The KiCad board doesn't say how thick its layers are. I used {'the stack-up of the design' if s.get('from') == 'the brief' else f'the usual JLCPCB stack-up for {n} layers'} ({total:g} mm board). "
+            self.left[f"The KiCad board doesn't say how thick its layers are. I used {'the stack-up of the design' if s.get('from') == 'the brief' else f'the usual stack-up for {n} layers'} ({total:g} mm board). "
                       "Check it in the Layer Stack Manager if you use impedance profiles"] += 1
             for i, c in enumerate(self.copper):
                 rows.append(R(title(c), "copper", copper_thickness_mils=round((out_cu if i in (0, n - 1) else in_cu) * MIL, 4)))

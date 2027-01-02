@@ -38,6 +38,7 @@ if [ -d "$K" ]; then
   echo "Backup of the old code: $BK"
 fi
 mkdir -p "$K" "$AG/tools"
+for f in "$K"/*.py; do [ ! -f "$f" ] || [ -f "$HERE/kicad_agent/$(basename "$f")" ] || rm -f "$f"; done   # modules that were renamed or dropped (they are in the backup)
 cp "$HERE"/kicad_agent/*.py "$HERE"/kicad_agent/*.json "$HERE"/kicad_agent/*.md "$K/"
 cp "$HERE/run.py" "$HERE/rebuild_pcb.py" "$HERE/redraw_schematic.py" "$HERE/add_teardrops.py" "$HERE/review_design.py" "$HERE/complete_bom.py" "$HERE/setup_kicad_host.sh" "$HERE/sample_spec.json" "$AG/"; cp "$HERE"/tools/*.py "$AG/tools/"
 [ -f "$AG/my_layout_rules.md" ] || cp "$HERE/my_layout_rules.md" "$AG/"

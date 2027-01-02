@@ -30,7 +30,7 @@ Before anything is saved, the finished Altium files are read back. Every net mus
 ## Limits
 
 - It is written for schematics as the KiCad agent draws them: pages joined by global labels. Sheet pins, hierarchical labels and buses are refused with a message.
-- KiCad boards of the agent don't say how thick the layers are. The usual JLCPCB stack-up is used then.
+- KiCad boards of the agent don't say how thick the layers are. The usual stack-up is used then.
 - 3D models stored in the board are used as they are (STEP only), the others come from KiCad's public library. A model that isn't there is left out and listed in `README.txt`.
 - Spacing rules by voltage (`.kicad_dru`) become Altium rules. Other custom rules are listed.
 - A BOM is added only when the KiCad project has a complete one.

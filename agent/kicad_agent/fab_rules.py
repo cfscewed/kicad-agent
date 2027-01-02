@@ -1,11 +1,12 @@
-"""What the board house can make (plan-fix v1.15): one set of rules for MacroFab and JLCPCB, for every board.
+"""What the board house can make (plan-fix v1.15): one set of rules for every board.
 
-Each value is the stricter one of the two makers, so a board can go to either. Standard rules come first. The extended ones are used when the
+Each value is the stricter one of MacroFab's and the usual limits of other board makers, so a board can go to either. Standard rules come first. The extended ones are used when the
 brief asks for them, or by pcb.py on its own when the standard rules leave errors that the extended ones resolve.
 
 Words the brief can use:
   2 oz copper                    also as "Outer copper | 2 oz" in the stack-up table; without it 1 oz
   Board thickness: 1.0 mm        for the drill ratio; without it 1.6 mm
+  finest standard tracks         the standard limits themselves from the start, costs nothing extra (plan-fix v1.21)
   extended manufacturing         finer tracks, gaps and rings from the start (1 oz only, costs extra)
   extended drills                holes under 0.254 mm from the start (costs extra)
   no extended rules              never use them, also not to resolve errors
@@ -18,18 +19,18 @@ import re
 
 # mm: smallest track, gap, copper ring of a via, copper to board edge. Key: (copper weight, extended manufacturing).
 MACROFAB = {(1, False): (0.127, 0.127, 0.1016, 0.254), (1, True): (0.0762, 0.0762, 0.0762, 0.0762), (2, False): (0.1524, 0.1524, 0.1524, 0.254)}
-JLC = {(1, 2): (0.10, 0.10, 0.05, 0.2), (1, 4): (0.09, 0.09, 0.05, 0.2), (2, 2): (0.16, 0.16, 0.05, 0.2), (2, 4): (0.15, 0.15, 0.05, 0.2)}      # (copper weight, 2 or 4 and more layers)
-PART_RING = {(1, 2): 0.18, (1, 4): 0.15, (2, 2): 0.254, (2, 4): 0.254}      # copper ring of a plated hole for a part (JLCPCB); MacroFab asks for less
+USUAL = {(1, 2): (0.10, 0.10, 0.05, 0.2), (1, 4): (0.09, 0.09, 0.05, 0.2), (2, 2): (0.16, 0.16, 0.05, 0.2), (2, 4): (0.15, 0.15, 0.05, 0.2)}      # (copper weight, 2 or 4 and more layers)
+PART_RING = {(1, 2): 0.18, (1, 4): 0.15, (2, 2): 0.254, (2, 4): 0.254}      # copper ring of a plated hole for a part (usual limit); MacroFab asks for less
 PART_HOLE = 0.5             # mm, plated holes from this size on are for part pins, smaller ones are vias
-DRILL = {False: 0.254, True: 0.15}          # MacroFab 0.254 and 0.1016, JLCPCB 0.15
-RATIO = {False: 10, True: 16}               # board thickness / hole (MacroFab; JLCPCB names none)
-THICK = (0.4, 4.5)          # MacroFab 0.2 to 6.3 mm, JLCPCB 0.4 to 4.5 mm
-HOLE_COPPER = 0.2           # mm, a hole to copper of another net (JLCPCB)
+DRILL = {False: 0.254, True: 0.15}          # MacroFab 0.254 and 0.1016, usual limit 0.15
+RATIO = {False: 10, True: 16}               # board thickness / hole (MacroFab)
+THICK = (0.4, 4.5)          # MacroFab 0.2 to 6.3 mm, usual limit 0.4 to 4.5 mm
+HOLE_COPPER = 0.2           # mm, a hole to copper of another net (usual limit)
 PASTE = 0.1524              # mm, smallest stencil opening and smallest gap between two (MacroFab, with a stencil)
-SILK = 0.15                 # mm, thinnest silkscreen line (JLCPCB 0.15, MacroFab 0.127)
+SILK = 0.15                 # mm, thinnest silkscreen line (usual limit 0.15, MacroFab 0.127)
 ROUTE = 1.0                 # mm, narrowest cut-out or slot without copper (both)
-PLATED_SLOT = {2: 0.5, 4: 0.35}             # mm (JLCPCB)
-BARE_HOLE = 0.5             # mm, smallest hole without copper (JLCPCB)
+PLATED_SLOT = {2: 0.5, 4: 0.35}             # mm (usual limit)
+BARE_HOLE = 0.5             # mm, smallest hole without copper (usual limit)
 
 
 # ------------------------------------------------------------ reading the brief
@@ -69,13 +70,15 @@ def plan(text, old=None, outer_um=None):
     if oz > 2.2:
         raise ValueError(f"{oz:g} oz copper needs a quote from the board house first; the agent has rules for 1 oz and 2 oz")
     if not THICK[0] <= out["thick"] <= THICK[1]:
-        raise ValueError(f"MacroFab and JLCPCB both make boards from {THICK[0]:g} to {THICK[1]:g} mm thick, the brief says {out['thick']:g} mm")
+        raise ValueError(f"the board house rules cover boards from {THICK[0]:g} to {THICK[1]:g} mm thick, the brief says {out['thick']:g} mm")
     never = _said(text, r"extended\s+(?:rules?|options?)")
     drills = _said(text, r"extended\s+drills?")
     fine_ = _said(re.sub(r"(?i)extended\s+drills?", "", text or ""), r"(?:macrofab\s+extended|extended\s+(?:manufacturing|mfg|rules?|options?))")
     asked = {} if old.get("auto") else old              # chosen by the agent itself last time: the standard rules get their chance again
     out["drills"] = bool(asked.get("drills") if drills is None else drills)
     out["extended"] = bool(asked.get("extended") if fine_ is None else fine_)
+    if re.search(r"(?i)finest\s+standard\s+(?:tracks?|rules?)", text or ""):   # plan-fix v1.21: a full board with a placement table had no way to ask for it
+        out["finer"] = True
     out["never"] = bool(old.get("never") if never is None else never is False)
     if out["never"]:
         out["drills"] = out["extended"] = False
@@ -91,7 +94,7 @@ def limits(fab, layers=4):
         return None
     n, oz = 2 if layers <= 2 else 4, fab["oz"]
     ext, drills = oz == 1 and bool(fab.get("extended")), bool(fab.get("drills"))
-    t, g, r, e = (max(a, b) for a, b in zip(MACROFAB[(oz, ext)], JLC[(oz, n)]))
+    t, g, r, e = (max(a, b) for a, b in zip(MACROFAB[(oz, ext)], USUAL[(oz, n)]))
     return {"track": t, "gap": g, "ring": r, "edge": e, "part_ring": PART_RING[(oz, n)], "slot": PLATED_SLOT[n], "drill": round(max(DRILL[drills], fab["thick"] / RATIO[drills]), 4),
             "drill_min": DRILL[drills], "ratio": RATIO[drills], "thick": fab["thick"], "oz": oz, "extended": ext, "drills": drills, "finer": bool(fab.get("finer") or ext or drills)}
 
@@ -388,7 +391,7 @@ def text(lim):
     if not lim:
         return ""
     need = [n for n, on in (("Extended Manufacturing", lim["extended"]), ("Extended Drill", lim["drills"])) if on]
-    return (f"board house rules (MacroFab and JLCPCB in one set), {'extended' if need else 'standard'}, {lim['oz']} oz copper: track {lim['track']:.3g}, gap {lim['gap']:.3g}, "
+    return (f"board house rules, {'extended' if need else 'standard'}, {lim['oz']} oz copper: track {lim['track']:.3g}, gap {lim['gap']:.3g}, "
             f"via ring {lim['ring']:.3g}, hole {lim['drill']:.3g}, board edge {lim['edge']:.3g} mm or more (board {lim['thick']:g} mm, drill ratio up to {lim['ratio']})"
             + (f". Order it with MacroFab's {' and '.join(need)} option{'s' * (len(need) > 1)}, which cost extra" if need else "")
             + (". Order it with 2 oz copper" if lim["oz"] == 2 else ""))

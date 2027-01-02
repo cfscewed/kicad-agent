@@ -1,7 +1,7 @@
 """Find a datasheet for a part number, downloading it into the datasheet index when needed.
 
 Order: the index (file name, shorter prefixes, text search) > DigiKey > Mouser (enrich.py, when their API keys are
-set) > LCSC's datasheet link from the JLCPCB search. Downloaded files are saved as <MPN>_datasheet.pdf through
+set) > LCSC's datasheet link from the parts search. Downloaded files are saved as <MPN>_datasheet.pdf through
 partlib.fetch_datasheet, so the next lookup finds them by name.
 """
 import os
@@ -63,7 +63,7 @@ def distributor_urls(mpn):
     except Exception as e:  # noqa: BLE001
         errs.append(f"enrich not available: {e}"[:120])
     try:
-        for c in lcsc.jlc_search(mpn)[:3]:
+        for c in lcsc.part_search(mpn)[:3]:
             if c.get("datasheet"):
                 out.append((f"LCSC {c['lcsc']}", c["datasheet"]))
     except Exception as e:  # noqa: BLE001

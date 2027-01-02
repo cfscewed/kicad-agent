@@ -62,9 +62,9 @@ def lcsc_lookup(mpn, n_pins_total):
     errors = []
     for n in range(len(q), max(3, len(q) - 6), -1):
         try:
-            cands = lcsc_mod.jlc_search(q[:n])
+            cands = lcsc_mod.part_search(q[:n])
         except Exception as e:  # noqa: BLE001 - network: report, don't guess
-            errors.append(f"JLCPCB search failed: {type(e).__name__}: {e}")
+            errors.append(f"LCSC search failed: {type(e).__name__}: {e}")
             break
         cands = [c for c in cands if c["lcsc"]]
         if not cands:
@@ -82,7 +82,7 @@ def lcsc_lookup(mpn, n_pins_total):
             return {"part": c, "package": ee["package"], "pads": ee["pads"],
                     "summary": lcsc_mod.land_summary(ee["pads"]), "skipped": errors}
         return {"error": "; ".join(errors), "part": pinned[0]}
-    return {"error": "; ".join(errors) or f"{mpn} not found at LCSC/JLCPCB (placeholder listings ignored)"}
+    return {"error": "; ".join(errors) or f"{mpn} not found at LCSC (placeholder listings ignored)"}
 
 
 def build(mpn, pages, n_pins, has_ep, lib="Powell_Auto", density="B", lookup=lcsc_lookup, std_roots=None,

@@ -54,7 +54,7 @@ module design, easyeda2kicad source, dashboard review card.
 - part_maker/fpbuild.py: dimensions from the datasheet table/text first; terminals (b, L) from JEDEC MO-220 for the
   pitch when the datasheet has no table; EP and pads per side from the LCSC/EasyEDA land pattern when the
   datasheet only has a drawing image. Every source is in the report.
-- part_maker/lcsc.py: JLCPCB search (MPN -> LCSC number) + EasyEDA footprint (same endpoints as easyeda2kicad).
+- part_maker/lcsc.py: parts search (MPN -> LCSC number) + EasyEDA footprint (same endpoints as easyeda2kicad).
 - Cross-check with LCSC: pad count, pitch, pads per side, EP (0.25 mm), outer span (0.35 mm), pad k position
   (numbering). All agree (or every dimension from a datasheet table) -> saved; any disagreement -> review.
 - Saved to Powell_Auto.pretty before the symbol; an identical existing footprint is reused, a different one with
@@ -71,7 +71,7 @@ module design, easyeda2kicad source, dashboard review card.
 - Planner: reads the card decisions (tool part_decisions) - swapped parts are replaced in the cached plan,
   approved parts are found in the library. The stop message prints the card link. Rerun the same prompt to resume.
 - Datasheets: index > DigiKey > Mouser (enrich.py keys) > LCSC's datasheet link; saved as <MPN>_datasheet.pdf.
-- LCSC: JLCPCB placeholder listings (brand "JLCPCB Assembly", C99...) skipped; next candidate tried.
+- LCSC: placeholder listings (brand "... Assembly", C99...) skipped; next candidate tried.
 - Pitch: when the text has none and LCSC has no footprint, used only if exactly one KiCad standard pitch exists
   for that family / pins / body.
 - tools/pm_batch_test.py + tools/batch_candidates.txt: 25 parts that are not in your libraries, save=false,

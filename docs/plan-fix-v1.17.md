@@ -37,7 +37,7 @@ not, the board is NOT READY TO ORDER, with the reason. Pairs found by name only 
 
 **Limits**
 
-- The impedance is as good as the layer stack. Without a `## Stack-up` table the agent uses JLCPCB's usual one: ask the board house for its own.
+- The impedance is as good as the layer stack. Without a `## Stack-up` table the agent uses the usual one: ask the board house for its own.
 - Two layers: the ground is 1.5 mm away. A pair of 90 ohm comes out around 95, and a single 50 ohm track can't be reached (about 67). Use 4 layers.
 - A pair is drawn on one layer, without vias. When two parts show their pins in the opposite order, or there is no way, the router draws that piece and
   the answer says what to turn.

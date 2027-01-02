@@ -7,7 +7,7 @@ bought or soldered there (wire holes): the part is left out of BOM and PNP.
 """
 import re
 
-from . import jlcfab
+from . import fabfiles
 from .bom_pn_client import SKIP, _key
 
 UNFITTED = re.compile(r"(DNP|DNF|not fitted)\b", re.I)
@@ -55,11 +55,11 @@ def rows(spec):
                 or str(p.get("symbol") or "").startswith("Mechanical:"):
             continue
         out.append((ref, str(p.get("value") or ""), str(p.get("footprint") or ""), p.get("manufacturer"), p.get("mpn"), p.get("lcsc")))
-    return jlcfab.group_bom(out)
+    return fabfiles.group_bom(out)
 
 
 def missing(spec):
-    return jlcfab.missing_pn(rows(spec))
+    return fabfiles.missing_pn(rows(spec))
 
 
 def text(miss, name):

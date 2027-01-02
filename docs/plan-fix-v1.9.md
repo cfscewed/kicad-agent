@@ -16,7 +16,7 @@ The design itself is not changed: no placement, routing or rule was touched.
 How it works: `run.py` calls `kicad_agent/progress.py`, which turns every log line that looks like `[name] text` into the form the
 dashboard shows (`[round] name -> text`). `pcb.py` reads the log of the build on the Pi while it runs. In a terminal the log stays as it was.
 
-The assembly files are now called `<name>-BOM` and `<name>-PNP` (each .xlsx and .csv), without JLCPCB or CPL in the name.
-`<name>-pos.csv`, a second copy of the PNP in KiCad's columns, is no longer made. In the BOM the column "JLCPCB Part #" is
-now "LCSC Part #", and there is a Qty column. When a saved design is built again, its files under the old names are removed.
+The assembly files are now called `<name>-BOM` and `<name>-PNP` (each .xlsx and .csv), without a board maker or CPL in the name.
+`<name>-pos.csv`, a second copy of the PNP in KiCad's columns, is no longer made. In the BOM the part number column is
+now called "LCSC Part #", and there is a Qty column. When a saved design is built again, its files under the old names are removed.
 

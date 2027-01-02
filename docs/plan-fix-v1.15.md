@@ -1,6 +1,6 @@
-# plan-fix v1.15: one set of design rules from MacroFab and JLCPCB
+# plan-fix v1.15: one set of design rules for every board house
 
-Every board is designed with one set of rules. Each value is the stricter one of the two makers, so a board can go to either. The standard rules are
+Every board is designed with one set of rules. Each value is the stricter one of MacroFab's and other board makers' usual limits, so a board can go to either. The standard rules are
 the default. The extended ones are used when the standard rules leave errors that the extended ones resolve. Replaces v1.14.
 
 | Smallest value | 1 oz standard | 1 oz extended | 2 oz |
@@ -54,11 +54,11 @@ A brief that asks for smaller sizes itself (exemptions or a track table) uses th
 | `extended drills` | holes under 0.254 mm from the start |
 | `no extended rules` | never use them |
 
-"Board house: JLCPCB" from v1.14 has no effect any more. `KICAD_AGENT_EXTENDED=0` switches the extra builds off.
+A "Board house:" line from v1.14 has no effect any more. `KICAD_AGENT_EXTENDED=0` switches the extra builds off.
 
-Not covered: 0.7 mm silkscreen letters, used where there is little room, are smaller than JLCPCB's 1.0 mm for good legibility. The 50 ohm track width comes from
-JLCPCB's layer stack unless the brief has a stack-up table.
+Not covered: 0.7 mm silkscreen letters, used where there is little room, are smaller than the usual 1.0 mm for good legibility. The 50 ohm track width comes from
+the usual layer stack unless the brief has a stack-up table.
 
-Sources: MacroFab's DRC tables for 1 oz and 2 oz, and JLCPCB's capabilities page (December 2026).
+Sources: MacroFab's DRC tables for 1 oz and 2 oz, and a second board maker's capabilities page (December 2026).
 
 Already part of this repo: `agent/install.sh` installs it. Earlier changes: [plan-fix v1.13](plan-fix-v1.13.md).

@@ -27,8 +27,8 @@ routing in rounds 2 and 3. No new round starts when it would end more than 4 hou
 - The agent follows each supply from the connector through fuses, beads, transistors and converters to the chips and adds up the currents.
   Tracks are made for 1.25 times that, 10 C warmer at most (IPC-2221), 0.3 mm at least on main supplies. More than 1 mm becomes a copper area.
 - RF tracks are 50 ohm for the real layer stack. **This changes 6-layer boards: 0.17 mm instead of 0.35 mm.** 0.35 mm is right on 4 layers
-  (0.2 mm to the ground layer), but on JLCPCB's 6 layers the ground is only 0.1 mm away, and 0.35 mm is about 33 ohm there.
-  The formula is good to about 5 %. When you order with impedance control, take the width from JLCPCB's own calculator and give the stack below.
+  (0.2 mm to the ground layer), but on the usual 6 layers the ground is only 0.1 mm away, and 0.35 mm is about 33 ohm there.
+  The formula is good to about 5 %. When you order with impedance control, take the width from the board house's own calculator and give the stack below.
 - On the finished board the currents run through the real copper (tracks, vias, areas). Lost voltage and thin spots are listed.
 
 Currents come from a list of typical values, so give your own when you know them. Both tables are optional:

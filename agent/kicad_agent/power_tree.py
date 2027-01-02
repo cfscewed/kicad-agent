@@ -32,7 +32,7 @@ LOADS = [(r"SKY66122", 0.65), (r"RFX2401|SKY66112", 0.15), (r"SKY66|SE2435|RF6\d
          (r"NRF52", 0.05), (r"ATSAM|ATMEGA|ATTINY", 0.05), (r"LR20\d\d|LR11\d\d", 0.13), (r"SX12[67]\d|LLCC68|RFM9", 0.13), (r"SX128\d", 0.03), (r"W25Q|GD25|MX25", 0.025), (r"TCAN|SN65HVD|MCP25\d\d|TJA", 0.07),
          (r"W5500", 0.15), (r"LAN87|DP83|KSZ8", 0.11), (r"NEO-|MAX-M|SAM-M|ZED-", 0.1), (r"SIM7|SIM8|BG9|EC2", 2.0), (r"WS2812|SK6812", 0.06), (r"PICO", 0.3)]
 SWITCHES = re.compile(r"^(TPS22|TPS259|AP22|AP2[12]\d|SIP32|MIC20|MIC9[04]|LTC4412|LTC4364|LM66|LTC435\d)", re.I)
-STACKS = {4: (0.2, 4.6), 6: (0.1, 4.05), 8: (0.1, 4.05), 10: (0.1, 4.05), 12: (0.1, 4.05)}       # mm to layer 2 and its constant: JLCPCB's usual 1.6 mm boards
+STACKS = {4: (0.2, 4.6), 6: (0.1, 4.05), 8: (0.1, 4.05), 10: (0.1, 4.05), 12: (0.1, 4.05)}       # mm to layer 2 and its constant: the usual 1.6 mm boards
 
 
 # ------------------------------------------------------------ the two formulas
@@ -95,7 +95,7 @@ def currents_given(text):
 
 def stack_given(text, layers):
     h, er = STACKS.get(layers, (None, None)) if layers >= 4 else (None, None)
-    s = {"h": h, "er": er, "outer_um": 35.0, "inner_um": 15.2, "mask_um": 15.0, "from": "JLCPCB's usual 1.6 mm stack, assumed"}
+    s = {"h": h, "er": er, "outer_um": 35.0, "inner_um": 15.2, "mask_um": 15.0, "from": "the usual 1.6 mm stack, assumed"}
     from . import fab_rules   # plan-fix v1.15: "2 oz copper" anywhere in the brief
     oz = fab_rules.copper_oz(text)
     if oz:

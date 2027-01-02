@@ -12,5 +12,5 @@ RUN chmod +x /usr/local/bin/kicad-3d
 COPY kicad-build.sh /usr/local/bin/kicad-build
 COPY kicad-publish.sh /usr/local/bin/kicad-publish
 COPY bom2xlsx.py /usr/local/bin/bom2xlsx
-COPY jlcfab.py /usr/local/bin/jlcfab
-RUN chmod +x /usr/local/bin/kicad-build /usr/local/bin/kicad-publish /usr/local/bin/bom2xlsx /usr/local/bin/jlcfab && kicad-cli version
+COPY fabfiles.py /usr/local/bin/fabfiles
+RUN chmod +x /usr/local/bin/kicad-build /usr/local/bin/kicad-publish /usr/local/bin/bom2xlsx /usr/local/bin/fabfiles && kicad-cli version

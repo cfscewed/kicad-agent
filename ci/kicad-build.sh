@@ -40,7 +40,7 @@ for pro in "${PROJECTS[@]}"; do
     # kicad-ci v4.2: one BOM, <name>-BOM.xlsx + .csv (Comment | Designator | Footprint | Manufacturer | MFG PN | LCSC Part # | Qty)
     run "Parts list" kicad-cli sch export bom -o "$TMP/parts.csv" --group-by '' --ref-range-delimiter '' \
         --fields 'Reference,Value,Footprint,MPN,Manufacturer,LCSC,${DNP}' --labels 'Reference,Value,Footprint,MPN,Manufacturer,LCSC,DNP' "$sch" \
-      && { run "BOM" jlcfab bom "$TMP/parts.csv" "$out/${name}-BOM.xlsx" || {   # kicad-ci v4.3: complete or not at all
+      && { run "BOM" fabfiles bom "$TMP/parts.csv" "$out/${name}-BOM.xlsx" || {   # kicad-ci v4.3: complete or not at all
              n=$(grep -oE 'BOM NOT WRITTEN, [0-9]+' "$LOG" | grep -oE '[0-9]+$' | tail -1)
              bomwhy="the BOM is not released${n:+, $n lines have no manufacturer or part number}"
              echo "  - **NOT READY TO ORDER**: $bomwhy (the lines are in build.log)" >> "$SUMMARY"; notready+="${notready:+; }$name: $bomwhy"; }; }
@@ -66,7 +66,7 @@ for pro in "${PROJECTS[@]}"; do
     mv "$out/${name}-fab.zip" "$out/fab.zip" 2>/dev/null
     # kicad-ci v4.2: one PNP (formerly CPL), <name>-PNP.xlsx + .csv (Designator | Mid X | Mid Y | Layer | Rotation), origin = board lower-left corner
     run "Positions" kicad-cli pcb export pos --format csv --units mm --side both -o "$TMP/positions.csv" "$pcb" \
-      && run "PNP" jlcfab pnp "$TMP/positions.csv" "$out/${name}-PNP.xlsx" "$pcb"
+      && run "PNP" fabfiles pnp "$TMP/positions.csv" "$out/${name}-PNP.xlsx" "$pcb"
     run "PCB PDF" kicad-cli pcb export pdf --layers F.Cu,B.Cu,F.Silkscreen,B.Silkscreen,Edge.Cuts --mode-single -o "$out/pcb.pdf" "$pcb" \
       || run "PCB PDF (legacy flags)" kicad-cli pcb export pdf --layers F.Cu,B.Cu,F.SilkS,B.SilkS,Edge.Cuts -o "$out/pcb.pdf" "$pcb"
     # kicad-ci v4.4: this image has no 3D library, so the models are put into a copy of the board first (kicad-3d = models3d.py of the KiCad agent)

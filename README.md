@@ -3,7 +3,7 @@
 Turns a board description into a KiCad 9 schematic and a placed and routed PCB, with a language model that runs on your own hardware (Qwen through
 llama.cpp). A second agent turns a finished board into an Altium Designer project.
 
-Version: agent-rules v5.0 + plan-fix v1.19, Altium converter v1.2, kicad-ci v4.4.
+Version: agent-rules v5.0 + plan-fix v1.21, Altium converter v1.3, kicad-ci v4.5.
 
 - [What you get](#what-you-get)
 - [Use](#use)
@@ -128,7 +128,7 @@ These lines also work anywhere in a brief: `2 oz copper`, `Board thickness: 1.0 
 
 ## Board rules
 
-Every board follows one set of limits, the stricter value of MacroFab and JLCPCB, so it can go to either:
+Every board follows one set of limits, the stricter value of MacroFab and of other board makers' usual limits:
 
 | Smallest value | Standard | Extended | 2 oz copper |
 |---|---|---|---|
@@ -280,7 +280,7 @@ The others are in the notes of the update that added them.
 ## Limits
 
 - The checks find missing connections, rule errors and many design mistakes. They don't prove that the circuit does what you want.
-- Impedances are as good as the layer stack. Without a `## Stack-up` table, JLCPCB's usual one is assumed.
+- Impedances are as good as the layer stack. Without a `## Stack-up` table, the usual one for that number of layers is assumed.
 - On 2 layers a single 50 ohm track can't be reached. Use 4 layers for radio and fast signals.
 - A part without a 3D model gets a plain grey block, and the answer names it.
 - The Altium files are checked by reading them back, not by opening them in Altium Designer.
@@ -299,11 +299,13 @@ python3 tests/run_tests_v19.py
 
 | Version | What it added |
 |---|---|
+| [v1.21](docs/plan-fix-v1.21.md) | Round boards with a notch, silkscreen texts from the brief, finest standard tracks |
+| [v1.20](docs/plan-fix-v1.20.md) | Neutral names for the board house rules and the file writer |
 | [v1.19](docs/plan-fix-v1.19.md) | 3D models inside the board file |
 | [v1.18](docs/plan-fix-v1.18.md) | Voltage spacing, vias for the current, ground vias, paste windows, ball grids |
 | [v1.17](docs/plan-fix-v1.17.md) | Differential pairs and impedance |
 | [v1.16](docs/plan-fix-v1.16.md) | Answers about parts reach the agent |
-| [v1.15](docs/plan-fix-v1.15.md) | One set of rules from MacroFab and JLCPCB |
+| [v1.15](docs/plan-fix-v1.15.md) | One set of board house rules |
 | [v1.13](docs/plan-fix-v1.13.md) | Boards are built on LLM-Machine, not on the Pi |
 | [v1.12](docs/plan-fix-v1.12.md) | The BOM is complete or not released |
 | [v1.11](docs/plan-fix-v1.11.md) | Routing rounds, track widths by current, circuit review, simulation |
@@ -314,4 +316,4 @@ python3 tests/run_tests_v19.py
 | [v1.6](docs/plan-fix-v1.6.md) | New placer, layout plan by the model, placement table |
 | [v1.5](docs/plan-fix-v1.5.md) | Tables in the brief, module copies |
 | [agent-rules v5.0](docs/agent-rules-v5.0.md) | The schematic and layout rules everything builds on |
-| [kicad-ci v4.4](docs/kicad-ci-v4.4.md) | STEP file and 3D picture published. Before: [v4.3](docs/kicad-ci-v4.3.md), [v4.2](docs/kicad-ci-v4.2.md), [v4](docs/kicad-ci-v4.md), [v3](docs/kicad-ci-jlc-v3.md) |
+| [kicad-ci v4.5](docs/kicad-ci-v4.5.md) | Neutral names in the build server and the parts server. Before: [v4.4](docs/kicad-ci-v4.4.md), [v4.3](docs/kicad-ci-v4.3.md), [v4.2](docs/kicad-ci-v4.2.md), [v4](docs/kicad-ci-v4.md), [v3](docs/kicad-ci-v3.md) |

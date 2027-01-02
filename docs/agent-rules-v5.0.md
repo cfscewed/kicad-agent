@@ -61,25 +61,25 @@ PCB (built on cnat as before, now laid out and routed):
   comes from the connector value when it names one (WELL, HOUSE, RAIN, 'PRESSURE P1' -> PRESS1).
 - v4.7: every PCB build writes pick-and-place files next to the board, for every design:
   <name>-pos.csv (KiCad columns Ref, Val, Package, PosX, PosY, Rot, Side, Type) and
-  <name>-CPL-jlcpcb.csv (Designator, Mid X, Mid Y, Layer, Rotation; fiducials left out). Units mm,
+  <name>-CPL.csv (Designator, Mid X, Mid Y, Layer, Rotation; fiducials left out). Units mm,
   origin = the board's lower-left corner, Y up. The board's drill/place origin is set to the same corner,
   so `kicad-cli pcb export pos --use-drill-file-origin` (and the CI) gives identical numbers (checked on
   KiCad 9.0.6). Mounting holes and parts marked 'exclude from position files' / 'board only' are left out.
   The files come back from the Pi and go to the NAS folder and the Forgejo repo with the board.
-- v4.8: the JLCPCB files now match JLC's own samples (Sample-BOM_JLCSMT.xlsx, JLCSMT_Sample_CPL1.xlsx):
-  <name>-BOM-JLCPCB.xlsx: Comment | Designator ("R5,R6") | Footprint | JLCPCB Part #（optional）, one line per
+- v4.8: the assembly files now have the usual columns:
+  <name>-BOM.xlsx: Comment | Designator ("R5,R6") | Footprint | LCSC Part #, one line per
   value + footprint; the part number comes from an "lcsc" entry on the part in the spec, if there is one.
-  <name>-CPL-JLCPCB.xlsx: Designator | Mid X ("30.3975mm") | Mid Y | Layer (Top/Bottom) | Rotation.
+  <name>-CPL.xlsx: Designator | Mid X ("30.3975mm") | Mid Y | Layer (Top/Bottom) | Rotation.
   Fiducials, mounting holes, test pads and solder jumpers are left out of both. <name>-pos.csv stays (KiCad
-  columns). The writer is jlcfab.py, the same file the Pi 5 CI uses; it is sent to the Pi with pcb_build.py.
-  (The v4.7 -CPL-jlcpcb.csv is replaced by the .xlsx.) Rollback leaves jlcfab.py in place, unused.
-- v4.9: the JLCPCB BOM and CPL also come as .csv (same columns, UTF-8) next to each .xlsx.
+  columns). The writer is fabfiles.py, the same file the Pi 5 CI uses; it is sent to the Pi with pcb_build.py.
+  (The v4.7 CPL .csv is replaced by the .xlsx.) Rollback leaves fabfiles.py in place, unused.
+- v4.9: the BOM and CPL also come as .csv (same columns, UTF-8) next to each .xlsx.
 - v5.0: MFG PN + manufacturer on every BOM line, from DigiKey through cnat's new bom_parts tool (bom_pn_v1.zip on
   cnat first). Before the schematic is written the agent groups parts into BOM lines and asks cnat; code there picks an
   active in-stock part and checks it against DigiKey's parameters (value, size, tolerance, voltage, dielectric,
   package, part-number family). Lines nothing passes stay blank and are listed in the save result. The numbers go into
-  hidden MPN / Manufacturer / DigiKey fields of each symbol, so the JLCPCB BOM (Comment | Designator | Footprint |
-  Manufacturer | MFG PN | JLCPCB Part #) and the CI BOM carry them. A PCB-only rebuild of a saved design fills them too
+  hidden MPN / Manufacturer / DigiKey fields of each symbol, so the BOM (Comment | Designator | Footprint |
+  Manufacturer | MFG PN | LCSC Part #) and the CI BOM carry them. A PCB-only rebuild of a saved design fills them too
   and rewrites its schematic. Part numbers already in the spec (mpn / manufacturer) are kept. Off: KICAD_AGENT_BOM_PN=0.
   schematic.py is patched now too; rollback restores it.
 - DRC summary plus checks (missing test points, long bottom tracks, far decoupling caps) in the save result.

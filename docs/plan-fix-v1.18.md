@@ -1,6 +1,6 @@
 # plan-fix v1.18: more board rules, and ball grids (BGA)
 
-Rules from IPC-2221C, IPC-7351 and the guidelines of board and chip makers, on top of the MacroFab and JLCPCB limits of v1.15. Needs v1.15.
+Rules from IPC-2221C, IPC-7351 and the guidelines of board and chip makers, on top of the board house limits of v1.15. Needs v1.15.
 
 **Kept while the board is made**
 

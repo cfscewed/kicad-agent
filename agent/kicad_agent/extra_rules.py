@@ -52,7 +52,7 @@ def plan(spec, rails, volts, text=""):
 
 
 def mask_web(extra, oz):
-    """Smallest strip of solder mask between two openings (JLCPCB)."""
+    """Smallest strip of solder mask between two openings (usual limit)."""
     return 0.2 if oz == 2 else 0.13 if (extra or {}).get("mask") in ("black", "white") else 0.1
 
 
@@ -577,7 +577,7 @@ def measure(pb, board, spec, state, width, height, balls, limits):
         out["holes_close"] = len(got)
         if got:
             low = [g for g in got if g[0] < 0.2 - 0.006]
-            notes.append(f"{'WARNING ' if low else ''}{len(got)} pairs of plated holes are closer than {HOLES:g} mm (smallest {got[0][0]:g} mm, {got[0][3]} at {got[0][1]:g}, {got[0][2]:g}). JLCPCB makes 0.2 mm, MacroFab lists 0.5 mm")
+            notes.append(f"{'WARNING ' if low else ''}{len(got)} pairs of plated holes are closer than {HOLES:g} mm (smallest {got[0][0]:g} mm, {got[0][3]} at {got[0][1]:g}, {got[0][2]:g}). Most board makers can do 0.2 mm, MacroFab lists 0.5 mm")
 
     def s6():
         fast, named = fast_nets(board, kinds, layout)

@@ -107,7 +107,7 @@ def qfn(path, name, n, ep_size, body):
 
 
 def lcsc_fixture(mpn, model, pkg, n, pitch, center, land, ep, clockwise=False, ox=4000.0, oy=3000.0):
-    """MOCK JLCPCB search + EasyEDA footprint answers (EasyEDA units: 10 mil). Not real LCSC data."""
+    """MOCK parts search + EasyEDA footprint answers (EasyEDA units: 10 mil). Not real LCSC data."""
     import json as _json
     d = os.path.join(FX, "lcsc")
     os.makedirs(d, exist_ok=True)
@@ -133,7 +133,7 @@ def lcsc_fixture(mpn, model, pkg, n, pitch, center, land, ep, clockwise=False, o
     code = f"C-MOCK-{mpn}"
     _json.dump({"data": {"componentPageInfo": {"list": [{"componentCode": code, "componentModelEn": model,
                 "componentBrandEn": "SEMTECH (mock)", "componentSpecificationEn": pkg}]}}},
-               open(os.path.join(d, f"jlc_{mpn}.json"), "w"))
+               open(os.path.join(d, f"part_{mpn}.json"), "w"))
     _json.dump({"success": True, "result": {"lcsc": {"number": code}, "packageDetail": {"title": pkg + " (mock)",
                 "dataStr": {"head": {"x": ox, "y": oy, "c_para": {"package": pkg}}, "shape": shape}}}},
                open(os.path.join(d, f"ee_{code}.json"), "w"))

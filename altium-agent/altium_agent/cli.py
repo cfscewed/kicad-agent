@@ -30,6 +30,16 @@ def say(text):
     print(f"[altium] {text}", file=sys.stderr, flush=True)
 
 
+WAIT = 60                                       # seconds
+NOT_YET = ("I found no board on Forgejo that was saved just now, so there is no Altium project yet. If the KiCad agent's answer above says that the board was saved, "
+           "write *make this an altium project* here. If it says that the board isn't finished, send the brief again: I convert it then.")
+
+
+def fresh(fj, name, since):
+    at = fj.built(name)
+    return bool(at) and datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() >= since - 2
+
+
 class Stop(Exception):
     """Ends the run with a message for the user. missing: the board of the .md is not on Forgejo yet, so it can be built first."""
 
@@ -73,9 +83,25 @@ def run(ask, out=None, save=True, log=say):
         if not names:
             raise Stop(f"I can't reach Forgejo: {why}.") from None
         warn.append(f"Forgejo can't be reached ({why}), so I used the copy on this computer and saved nothing there.")
-    name, others, where = find.choose(ask.get("words", ""), ask.get("files") or [], ask.get("earlier") or [], names, fj.built if fj else lambda n: "")
-    if not name and ask.get("since"):
-        raise Stop("The board was not saved as a finished project this time, so there is no Altium project yet. When it gets finished in this chat, I convert it then.")
+    look = lambda: find.choose(ask.get("words", ""), ask.get("files") or [], ask.get("earlier") or [], names, fj.built if fj else lambda n: "")
+    saved = ask.get("saved") or ""                                  # the name under which the KiCad agent saved the board a moment ago
+    if saved:
+        name, others, where = saved, [], "the KiCad agent's answer"
+    else:
+        name, others, where = look()
+        if ask.get("since") and fj:                                 # asked together with "build this board": only a board that was built just now
+            end = time.time() + WAIT
+            while not (name and fresh(fj, name, ask["since"])):     # Forgejo lists a new project some seconds after the push
+                if time.time() > end:
+                    raise Stop(NOT_YET)
+                time.sleep(3)
+                try:
+                    names = fj.repos()
+                except (OSError, ValueError):
+                    pass
+                name, others, where = look()
+        elif ask.get("since") and not name:
+            raise Stop(NOT_YET)
     if not name:
         looked = f"There is no project called **{where}** on Forgejo." if where else "I don't know which project you mean."
         raise Stop(looked + (" The closest: " + ", ".join(f"`{n}`" for n in others) + "." if others else " The newest: " + ", ".join(f"`{n}`" for n in names[:6]) + "." if names else "")
@@ -83,17 +109,16 @@ def run(ask, out=None, save=True, log=say):
                    + (" If the board isn't built yet, start with *Build this board*." if where else ""),
                    missing=where if fj and where and where in {find.slug(n) for n in [*(ask.get("named") or []), *(n for f in ask.get("files") or [] for n in find.NAMED.findall(f.get("text", "")[:20000]))]} else "")
     log(f"project {name}, named in {where}")
-    if ask.get("since") and fj:                                     # asked together with "build this board": only a board that was built just now
-        at = fj.built(name)
-        if not at or datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() < ask["since"] - 2:
-            raise Stop("The board was not saved as a finished project this time, so there is no Altium project yet. When it gets finished in this chat, I convert it then.")
     if others:
         warn.append(f"There are other versions of this board: {', '.join(f'`{n}`' for n in others[:6])}. I took the one built last, `{name}`. To get another one, name it.")
     with tempfile.TemporaryDirectory(prefix="altium-") as tmp:
         if fj:
             log("getting the KiCad files from Forgejo")
             clone = Path(tmp) / name
-            rev = fj.clone(name, clone)
+            try:
+                rev = fj.clone(name, clone)
+            except RuntimeError as e:
+                raise Stop(f"I couldn't get `{name}` from Forgejo: {e}\n\nWrite *make this an altium project* in this chat to try again. The board itself is not built again.") from None
             source = f"{fj.url(name)} ({rev})"
         else:
             clone, source = forge.LOCAL / name, f"{name} on {os.uname().nodename}"

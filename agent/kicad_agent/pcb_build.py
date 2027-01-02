@@ -33,6 +33,7 @@ import tempfile
 import bga   # plan-fix v1.18
 import extra_rules
 import fab_rules
+import round_board   # plan-fix v1.21
 import pcbnew
 
 FP_ROOTS = ["/nas-libs", "/opt/kicad-libs/footprints", "/usr/share/kicad/footprints"]
@@ -317,7 +318,10 @@ def pour_zone(board, net, layer, width, height):
         z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
     except Exception:
         pass
-    _outline(z, (0.0, 0.0, width, height))
+    if round_board.SHAPE:   # plan-fix v1.21
+        round_board.pour_outline(sys.modules[__name__], z)
+    else:
+        _outline(z, (0.0, 0.0, width, height))
     board.Add(z)
     return z
 
@@ -2145,13 +2149,11 @@ def close_open(board, skip=(), top_only=(), planes=(), clearance=0.15, seconds=1
                 block([via], bb, vr + w2 + mm(0.25), f)
         for z in list(_zones(board)) + [z for f in board.GetFootprints() for z in f.Zones()]:      # also the no-track areas inside footprints
             if z.GetIsRuleArea() and (z.GetDoNotAllowTracks() or z.GetDoNotAllowVias()):
-                zb = z.GetBoundingBox()
-                rr = (zb.GetX(), zb.GetY(), zb.GetRight(), zb.GetBottom())
-                f = rr
-                for L in use:
-                    if z.IsOnLayer(L):
-                        block([free[L]], rr, hw + mm(0.1), f)
-                block([via], rr, vr + mm(0.1), f)
+                for rr in round_board.boxes(sys.modules[__name__], z):   # plan-fix v1.21
+                    for L in use:
+                        if z.IsOnLayer(L) and z.GetDoNotAllowTracks():   # an area without vias still takes tracks
+                            block([free[L]], rr, hw + mm(0.1), rr)
+                    block([via], rr, vr + mm(0.1), rr)
         for L in use:                                       # never under a chip
             if L in _inner(board):
                 continue
@@ -2892,7 +2894,7 @@ def _pad_clear(board, x, y, r, net, skip_fp=None, clearance=0.25, keep=(), skip_
         if k[0] - r <= x <= k[2] + r and k[1] - r <= y <= k[3] + r:
             return False
     e = r + float(EXEMPT.get("edge") or (0.3 if TINY else EDGE_COPPER))        # plan-fix v1.7: the router of the board house cuts here
-    if BOARD_WH[0] and not (e <= x <= BOARD_WH[0] - e and e <= y <= BOARD_WH[1] - e):
+    if BOARD_WH[0] and not (e <= x <= BOARD_WH[0] - e and e <= y <= BOARD_WH[1] - e) or not round_board.inside(x, y, r):   # plan-fix v1.21
         return False
     P = (mm(x + ORIGIN[0]), mm(y + ORIGIN[1]))
     R = mm(r)
@@ -3146,7 +3148,7 @@ def add_fiducials(board, occupied, width, height, count=3, bottom=False, first=1
             _flip(fp)
         if mine:                                      # copper stays off the 1 mm mask opening, no more: there is no room
             for q in fp.Pads():
-                q.SetLocalClearance(mm(0.25))
+                q.SetLocalClearance(mm(0.55 if round_board.SHAPE else 0.25))   # plan-fix v1.21: a round board has the room
         occupied.append(box(fp))
         out.append(fp.GetReference())
     return out
@@ -3542,7 +3544,7 @@ def _bottom_clear(board, x, y, r, net, keep=(), clearance=0.25):
     for k in keep:
         if k[0] - r <= x <= k[2] + r and k[1] - r <= y <= k[3] + r:
             return False
-    if not (MARGIN <= x - r and x + r <= BOARD_WH[0] - MARGIN and MARGIN <= y - r and y + r <= BOARD_WH[1] - MARGIN):
+    if not (MARGIN <= x - r and x + r <= BOARD_WH[0] - MARGIN and MARGIN <= y - r and y + r <= BOARD_WH[1] - MARGIN) or not round_board.inside(x, y, r):   # plan-fix v1.21
         return False
     P = (mm(x + ORIGIN[0]), mm(y + ORIGIN[1]))
     R = mm(r)
@@ -3614,6 +3616,8 @@ def test_points(board, nets, keep=(), pad_d=1.5):
                     missed.append(f"{name}: TestPoint footprint library not found")
                     return added, missed
                 used += 1
+                while board.FindFootprintByReference(f"TP{used}"):   # plan-fix v1.21: the design has test pads of its own
+                    used += 1
                 fp.SetFPID(pcbnew.LIB_ID("TestPoint", f"TestPoint_Pad_D{pad_d:g}mm"))
                 fp.SetReference(f"TP{used}")
                 fp.SetValue(name)
@@ -4113,7 +4117,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
                 if EXEMPT:
                     ds.m_HoleToHoleMin = mm(0.2)
                 ds.m_HoleClearance = mm(0.2)               # KiCad's own 0.25 is stricter than the makers' 0.2 for a via hole to copper
-            ds.m_CopperEdgeClearance = mm(float(EXEMPT.get("edge") or (0.3 if TINY else 0.5)))
+            ds.m_CopperEdgeClearance = mm(float(EXEMPT.get("edge") or (0.3 if TINY or round_board.SHAPE else 0.5)))   # plan-fix v1.21: round boards: the keep-outs hold the tracks off, this is for pads
     except Exception:
         pass
     fab_rules.settings(pcbnew, ds, LIMITS)   # plan-fix v1.15
@@ -4446,7 +4450,14 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     if not modules:   # plan-fix v1.17
         for ref in pairs_in_line(board, layout, notes, set(layout.get("power_nets") or []), set(GIVEN), 0.6, (width, height)):
             occupied.append(box(by_ref[ref][1]))
-    outline(board, width, height, float(EXEMPT.get("corner") or layout.get("corner_radius", 1.5 if TINY else CORNER_RADIUS)))
+    if round_board.SHAPE:   # plan-fix v1.21
+        round_board.draw(sys.modules[__name__], board)
+        occupied.extend(round_board.outside_boxes())
+        near = round_board.check(sys.modules[__name__], board)
+        notes.append(f"round board, {round_board.SHAPE['d']:g} mm across, {len(round_board.SHAPE['notches'])} notch(es), copper {round_board.SHAPE['edge']:g} mm inside the edge, "
+                     f"{round_board.silk(sys.modules[__name__], board)} silkscreen texts of the brief" + ("; pads nearer to the edge than that: " + ", ".join(near) if near else ""))
+    else:
+        outline(board, width, height, float(EXEMPT.get("corner") or layout.get("corner_radius", 1.5 if TINY else CORNER_RADIUS)))
     BOARD_WH[0], BOARD_WH[1] = width, height
     moved = refs_inside(board, width, height)
     if moved:
@@ -4454,6 +4465,7 @@ def place(spec, width, height, layers, out_dir, route, only_check=False):
     fids = add_fiducials(board, occupied, width, height, int(layout.get("fiducials", 3)))
     low = [box(f) for f in board.GetFootprints() if f.GetLayer() == pcbnew.B_Cu        # what is really in the way on the bottom
            or any(q.GetAttribute() in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_NPTH) for q in f.Pads())]
+    low += round_board.outside_boxes() if round_board.SHAPE else []   # plan-fix v1.21
     fids += add_fiducials(board, low, width, height, int(layout.get("fiducials", 3)), True, len(fids) + 1)
     if not TINY and not GIVEN and LIMITS and layout.get("fiducials", 3):   # plan-fix v1.18: two more at ball grids and chips with very fine pins
         try:
@@ -4684,10 +4696,10 @@ def pnp_files(board, name, out_dir, width, height, spec_parts=None):
         rows.append((ref, fp.GetValue(), pkg, round(x, 4), round(y, 4), rot, side, kind))
     rows.sort(key=lambda r: ref_key(r[0]))
     files = []
-    import jlcfab                              # shared with the CI
+    import fabfiles                              # shared with the CI
     p2 = os.path.join(out_dir, f"{name}-PNP.xlsx")
-    jlcfab.write_cpl_xlsx([(ref, x, y, "Top" if side == "top" else "Bottom", rot)
-                           for ref, val, pkg, x, y, rot, side, kind in rows if not jlcfab.skip_part(ref, val, pkg)], p2)
+    fabfiles.write_cpl_xlsx([(ref, x, y, "Top" if side == "top" else "Bottom", rot)
+                           for ref, val, pkg, x, y, rot, side, kind in rows if not fabfiles.skip_part(ref, val, pkg)], p2)
     files.append(os.path.basename(p2))
     if os.path.exists(p2[:-5] + ".csv"):   # v4.9: CSV twin
         files.append(os.path.basename(p2[:-5] + ".csv"))
@@ -4699,11 +4711,11 @@ def pnp_files(board, name, out_dir, width, height, spec_parts=None):
             info[part["ref"]] = (g("manufacturer", "Manufacturer", "mfg", "MFG"), g("mpn", "MPN", "mfg_pn", "MFG PN"),
                                  g("lcsc", "LCSC"))
     p3 = os.path.join(out_dir, f"{name}-BOM.xlsx")
-    bom_rows = jlcfab.group_bom([(fp.GetReference(), fp.GetValue(), str(fp.GetFPID().GetLibItemName()),
+    bom_rows = fabfiles.group_bom([(fp.GetReference(), fp.GetValue(), str(fp.GetFPID().GetLibItemName()),
                                   *info.get(fp.GetReference(), ("", "", "")))
                                  for fp in board.GetFootprints()
                                  if not fp.GetAttributes() & (excl_bom | board_only)])
-    _miss = jlcfab.release_bom(bom_rows, p3)   # plan-fix v1.12: no BOM at all while a line has no manufacturer or part number
+    _miss = fabfiles.release_bom(bom_rows, p3)   # plan-fix v1.12: no BOM at all while a line has no manufacturer or part number
     BOM_NOTE[:] = [_miss] if _miss else []
     if not _miss:
         files.append(os.path.basename(p3))
@@ -5092,6 +5104,7 @@ def another(spec_path, out_dir):   # plan-fix v1.11
     if not new["moved"] and set(new["first"]) <= set(hints.get("first") or []):
         step("another round would do the same again: this is the board")
         return False
+    new["place"] = {**{r: p for r, p in (hints.get("place") or {}).items() if r not in new["place"]}, **new["place"]}   # plan-fix v1.21: fiducials of the table too
     hints.update(place=new["place"], free=new["free"], first=sorted(set(hints.get("first") or []) | set(new["first"])))
     json.dump(spec, open(spec_path, "w"))
     step(f"another round: {len(new['moved'])} parts a little further away from the blocked pins, {len(new['first'])} connections drawn first")
@@ -5202,13 +5215,13 @@ def main():
     spec_path, width, height, layers, out_dir = sys.argv[1:6]
     stage = sys.argv[6] if len(sys.argv) > 6 else "all"
     width, height, layers = float(width), float(height), int(layers)
-    if layers >= 6:                         # a 6-layer board is chosen for a full board: finer tracks and smaller vias, still standard at JLCPCB
+    if layers >= 6:                         # a 6-layer board is chosen for a full board: finer tracks and smaller vias, still standard at the board house
         global FINE
         FINE = (0.127, (0.45, 0.3), 0.124)
         if max(width, height) <= TINY_MM:   # a tiny board: parts nearly touch, small fiducials in the corners
             global MARGIN, TINY
             MARGIN, TINY = 0.8, True
-            FINE = (0.1, (0.4, 0.2), 0.1)       # still inside JLCPCB's 6-layer limits, but small holes can cost extra
+            FINE = (0.1, (0.4, 0.2), 0.1)       # still inside the usual 6-layer limits, but small holes can cost extra
             import pcb_placer
             pcb_placer.tiny()
     spec = json.load(open(spec_path, encoding="utf-8"))
@@ -5230,6 +5243,8 @@ def main():
             if FINE != wanted:
                 step(f"raised for it: track {wanted[0]:g} to {FINE[0]:g}, via {wanted[1][0]:g}/{wanted[1][1]:g} to {FINE[1][0]:g}/{FINE[1][1]:g}, gap {wanted[2]:g} to {FINE[2]:g} mm")
     rf_width((spec.get("board") or {}).get("layout") or {})
+    if round_board.start((spec.get("board") or {}).get("layout") or {}, EDGE_COPPER):   # plan-fix v1.21
+        EDGE_COPPER = round_board.SHAPE["edge"]
     PAIR_NETS.update(n for c in (((spec.get("board") or {}).get("layout") or {}).get("impedance") or {}).get("pairs") or [] for n in (c["p"], c["n"]))   # plan-fix v1.17
     if hints.get("exempt") and not TINY:
         print(f"the exemptions in the brief are for 6-layer boards up to {TINY_MM:g} x {TINY_MM:g} mm: not used here", file=sys.stderr, flush=True)

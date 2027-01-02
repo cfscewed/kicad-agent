@@ -229,7 +229,7 @@ def store(name: str, folder: Path, new: bool = False) -> str:
     from . import models3d   # plan-fix v1.19: the 3D models go into the board file before it is copied
     models = models3d.for_store(name, folder)
     files = [folder / "spec.json", folder / "nets.json"] + sorted(folder.glob("*.kicad_*")) + sorted(folder.glob("*.csv"))
-    old = [f"{name}-{x}" for x in ("BOM-JLCPCB.xlsx", "BOM-JLCPCB.csv", "CPL-JLCPCB.xlsx", "CPL-JLCPCB.csv", "pos.csv")]
+    old = sorted({f"{name}-pos.csv", *(f.name for k in ("BOM", "CPL") for x in ("xlsx", "csv") for f in folder.glob(f"{name}-{k}-*.{x}"))})   # names from before v1.9
     renamed = (folder / f"{name}-PNP.xlsx").exists()
     if renamed and not (folder / f"{name}-BOM.xlsx").exists():   # plan-fix v1.12: an incomplete BOM is not released, and no older one stays
         old += [f"{name}-BOM.xlsx", f"{name}-BOM.csv"]
@@ -238,7 +238,7 @@ def store(name: str, folder: Path, new: bool = False) -> str:
             (folder / f).unlink(missing_ok=True)
         files = [f for f in files if f.name not in old]
     files += [folder / "review.md", folder / "simulation.md"]   # plan-fix v1.11
-    files += sorted({*folder.glob("*-BOM.xlsx"), *folder.glob("*-PNP.xlsx"), *folder.glob("*-JLCPCB.xlsx")})
+    files += sorted({*folder.glob("*-BOM.xlsx"), *folder.glob("*-PNP.xlsx"), *folder.glob("*-BOM-*.xlsx"), *folder.glob("*-CPL-*.xlsx")})
     state = {"new": new}
 
     def make():

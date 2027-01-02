@@ -20,6 +20,6 @@ The last step could hang for ever on a track that had been taken out and put bac
 
 Result:
 - The answer starts with NOT READY TO ORDER and the reasons when connections are open, or when the board has shorts, a reversed connector or similar.
-- Parts with the value DNP get KiCad's "do not populate" mark and are left out of the JLCPCB parts list and placement file.
+- Parts with the value DNP get KiCad's "do not populate" mark and are left out of the parts list and placement file.
 - A part number of an X7R capacitor is no longer accepted for a C0G capacitor.
 

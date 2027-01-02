@@ -25,7 +25,7 @@ ROUTE_PASSES = int(os.environ.get("FREEROUTING_PASSES", "60"))
 ROUTE_SECONDS = int(os.environ.get("FREEROUTING_SECONDS", "900"))
 PI_HOST = (PI, IMAGE, FREEROUTING_JAR)   # plan-fix v1.13
 KEEP = KEEP + (".csv",)   # agent-rules v4.7: + PnP .csv
-KEEP = KEEP + (".xlsx",)   # agent-rules v4.8: + JLCPCB .xlsx
+KEEP = KEEP + (".xlsx",)   # agent-rules v4.8: + .xlsx
 KEEP = KEEP + (".kicad_dru",)   # plan-fix v1.18: spacing rules by voltage
 # plan-fix v1.11: connections still open: small parts make room, and when that is not enough the board is placed and routed again
 FIX_SECONDS = int(os.environ.get("KICAD_AGENT_FIX_SECONDS", "900"))      # per round, for moving small parts; 0 = off
@@ -119,11 +119,11 @@ tar c -C "$d/out" .
 def pack(spec: dict) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
-        _jlc = BUILDER.with_name("jlcfab.py")   # agent-rules v4.8: JLCPCB BOM/CPL writer, imported by pcb_build.py
-        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py", "pcb_fix.py", "copper.py", "power_tree.py", "fab_rules.py", "extra_rules.py", "bga.py", "pair_route.py")   # plan-fix v1.6, v1.10
+        _fabf = BUILDER.with_name("fabfiles.py")   # agent-rules v4.8: BOM/PNP writer, imported by pcb_build.py
+        _more = tuple((f, BUILDER.with_name(f).read_bytes()) for f in ("pcb_placer.py", "pcb_check.py", "teardrops.py", "pcb_fix.py", "copper.py", "power_tree.py", "fab_rules.py", "extra_rules.py", "bga.py", "pair_route.py", "round_board.py")   # plan-fix v1.6, v1.10
                       if BUILDER.with_name(f).exists())
         for name, data in ((("spec.json", json.dumps(spec).encode()), ("pcb_build.py", BUILDER.read_bytes())) + _more
-                           + ((("jlcfab.py", _jlc.read_bytes()),) if _jlc.exists() else ())):
+                           + ((("fabfiles.py", _fabf.read_bytes()),) if _fabf.exists() else ())):
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
@@ -357,6 +357,12 @@ def _build_board(spec: dict, folder: Path, again: bool = False) -> str:   # plan
     fab = spec["board"]["layout"]["fab"] if again else plan_fab(spec)   # plan-fix v1.15
     impedance = plan_impedance(spec)   # plan-fix v1.17
     _layout_note = "" if again else plan_layout(spec)   # plan-fix v1.6
+    if not again:   # plan-fix v1.21
+        from . import board_rules, round_board
+        _round = round_board.use(spec, board_rules.IDEA or "")
+        if _round:
+            board = spec["board"]
+            say("pcb", _round)
     # plan-fix v1: big boards get longer, and at the limit the router saves what it has routed so far
     rsec = ROUTE_SECONDS if len(spec.get("parts") or []) < 150 else max(ROUTE_SECONDS, 5400 if int(board['layers']) >= 6 else 2700)
     rsec = min(rsec, int(os.environ.get("KICAD_AGENT_ROUTE_LIMIT") or rsec))   # plan-fix v1.11: a hard limit per round, in seconds
@@ -404,8 +410,8 @@ def _build_board(spec: dict, folder: Path, again: bool = False) -> str:   # plan
         parts.append("the step that makes room for open connections failed: " + r["made_room_error"])
     if (r.get("fab") or {}).get("text"):   # plan-fix v1.15
         parts.append(r["fab"]["text"])
-        if copper.get("rf") and "JLCPCB" in str((copper.get("stack") or {}).get("from")):
-            parts.append(f"check: the 50 ohm width {copper['rf']:g} mm assumes JLCPCB's layer stack. If MacroFab makes the board, put its stack in the brief's stack-up table first")
+        if copper.get("rf") and "assumed" in str((copper.get("stack") or {}).get("from")):
+            parts.append(f"check: the 50 ohm width {copper['rf']:g} mm assumes the usual layer stack. Put the board house's own stack in the brief's stack-up table before you order")
     if copper and r.get("widths_from_current"):   # plan-fix v1.11
         parts.append(power_text(copper))
     if (r.get("voltage_drop") or {}).get("text"):

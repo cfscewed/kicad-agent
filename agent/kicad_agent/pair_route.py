@@ -10,6 +10,7 @@ The tracks are locked: the router and the clean-up leave them alone. What can't 
 """
 import heapq
 import math
+import round_board   # plan-fix v1.21
 import time
 
 import pcbnew
@@ -187,8 +188,8 @@ class Drawer:
             block(own if t.GetNetname() in names else hard, ((a.x, a.y), (b.x, b.y)), far + clear + (pb._via_width(t) if lay is None else t.GetWidth()) / 2)
         for z in list(pb._zones(self.b)) + [z for f in self.b.GetFootprints() for z in f.Zones()]:
             if z.GetIsRuleArea() and z.GetDoNotAllowTracks() and z.IsOnLayer(layer):
-                zb = z.GetBoundingBox()
-                block(hard, (zb.GetX(), zb.GetY(), zb.GetRight(), zb.GetBottom()), far + mm(0.1))
+                for zb in round_board.boxes(pb, z):   # plan-fix v1.21
+                    block(hard, zb, far + mm(0.1))
         for r in pb.body_keepouts(self.b, quads=True, side=layer):
             block(hard, tuple(mm(v + pb.ORIGIN[i % 2]) for i, v in enumerate(r)), far)
         return hard, own

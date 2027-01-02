@@ -18,7 +18,7 @@ if os.path.exists(f"{VENV}/bin/python3") and os.path.realpath(sys.prefix) != os.
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 if not args:
     sys.exit(__doc__)
-from kicad_agent import bom_gate, jlcfab                         # noqa: E402
+from kicad_agent import bom_gate, fabfiles                         # noqa: E402
 from kicad_agent.core import LOCAL_STAGE, store                  # noqa: E402
 
 name = args[0]
@@ -56,9 +56,10 @@ for n in notes:
     print("Note:", n)
 (folder / "spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")      # what is known now is kept
 rows, bom = bom_gate.rows(spec), folder / f"{name}-BOM.xlsx"
-miss = jlcfab.release_bom(rows, str(bom))
+miss = fabfiles.release_bom(rows, str(bom))
 for x in ("xlsx", "csv"):                                        # the BOM of a build before plan-fix v1.9 is out of date either way
-    (folder / f"{name}-BOM-JLCPCB.{x}").unlink(missing_ok=True)
+    for f in folder.glob(f"{name}-BOM-*.{x}"):
+        f.unlink(missing_ok=True)
 if miss:
     if (folder / f"{name}-PNP.xlsx").exists():                   # saving takes the older BOM off the NAS too
         try:
@@ -73,8 +74,8 @@ if off and pnp.exists():                                         # parts that ar
     lines = list(csv.reader(open(pnp, encoding="utf-8-sig", newline="")))
     keep = [r for r in lines if r and r[0] not in off]
     if len(keep) < len(lines):
-        num = lambda v: jlcfab._num(float(v))                    # noqa: E731
-        jlcfab.write_xlsx([keep[0]] + [r[:4] + [num(r[4])] for r in keep[1:]], str(pnp)[:-4] + ".xlsx")
+        num = lambda v: fabfiles._num(float(v))                    # noqa: E731
+        fabfiles.write_xlsx([keep[0]] + [r[:4] + [num(r[4])] for r in keep[1:]], str(pnp)[:-4] + ".xlsx")
         print("Not fitted, taken out of the PNP: " + ", ".join(sorted({r[0] for r in lines} - {r[0] for r in keep})))
 board = folder / f"{name}.kicad_pcb"
 if off and board.exists():                                       # the same marks in the board file: the build server makes its own PNP from it

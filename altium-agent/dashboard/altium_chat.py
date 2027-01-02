@@ -29,6 +29,8 @@ _cid = contextvars.ContextVar("altium_cid", default="")
 _seen = {"base": ""}
 ASKED = re.compile(r"needs? an answer before I can design|Reply with the numbers you pick")
 NOT_RUN = re.compile(r"^(?:A KiCad design is already running|The description and attachments are too long|The KiCad agent was not found|I didn't start the KiCad agent)")
+SAVED = re.compile(r"Saved as ([A-Za-z0-9][\w.-]*\w): |Forgejo:?[*`\s]*\[?https?://[^\s/]+/[\w.-]+/([A-Za-z0-9][\w.-]*\w)")
+UNFINISHED = re.compile(r"(?m)^(?:Stopped: module|NOT SAVED)")
 KEEP_DAYS = 7
 
 # ------------------------------------------------------------------ wording
@@ -336,8 +338,28 @@ def setup(g):
                 keep(ask)
             yield {"type": "content", "text": "\n\nWhen the board is built, I make the Altium project from it too."}
             return
+        why = ""
+        if UNFINISHED.search(said):
+            why = "There is no Altium project yet, because the board isn't finished. The reason is above. When you send the brief again in this chat, I convert the board as soon as it is finished."
+        elif "Forgejo: NOT pushed" in said:
+            why = "There is no Altium project yet, because the finished board could not be copied to Forgejo. Save it again with the command above, then write *make this an altium project* here."
+        if why:
+            if ask:
+                keep(ask)
+                yield {"type": "content", "text": "\n\n---\n\n" + why}
+            return
+        m = SAVED.search(said)
+        name = (m[1] or m[2]) if m else ""
+        if old and name:                                                        # asked for earlier: only when this is the same board
+            try:
+                from altium_agent import find
+                wanted = [n for f in old.get("files") or [] for n in find.from_md(f.get("name", ""), f.get("text", ""))] + [n for c in old.get("earlier") or [] for n in c]
+                if not any(find.family(n, [name]) for n in wanted):
+                    return
+            except ImportError:
+                name = ""
         last = {}
-        async for ev in convert({**(ask or old), "words": "", "since": t0}):
+        async for ev in convert({**(ask or old), "words": "", "since": t0, "saved": name}):
             if ev["type"] == "content":
                 last = ev
             elif ask or not ev["text"].startswith("Altium converter started"):
